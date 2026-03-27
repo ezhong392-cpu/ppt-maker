@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+*.log
+# 暫不追蹤備份檔案
+*.bak
+*.tmp
