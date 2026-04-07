@@ -1,0 +1,57 @@
+{
+  "units": {
+    "inch_to_emu": 914400,
+    "pt_to_emu": 12700,
+    "cm_to_emu": 360000,
+    "px_to_emu_96dpi": 9525
+  },
+  "color": {
+    "template": "<a:srgbClr val=\"{{hex}}\"/>",
+    "transform": "strip_hash"
+  },
+  "text": {
+    "sz": {
+      "mapping": "pt * 100",
+      "xml_tag": "a:rPr",
+      "attr": "sz"
+    },
+    "bold": {
+      "mapping": {
+        "true": "1",
+        "false": "0"
+      },
+      "xml_tag": "a:rPr",
+      "attr": "b"
+    },
+    "italic": {
+      "mapping": {
+        "true": "1",
+        "false": "0"
+      },
+      "xml_tag": "a:rPr",
+      "attr": "i"
+    },
+    "align": {
+      "left": "l",
+      "center": "ctr",
+      "right": "r",
+      "justify": "just"
+    }
+  },
+  "shapes": {
+    "rect": "rect",
+    "circle": "oval",
+    "roundRect": "roundRect",
+    "line": "line",
+    "star": "star5"
+  },
+  "placeholders": {
+    "title": "title",
+    "body": "body",
+    "image": "pic",
+    "chart": "chart",
+    "date": "dt",
+    "footer": "ftr",
+    "slideNumber": "sldNum"
+  }
+}

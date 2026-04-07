@@ -1,0 +1,46 @@
+{
+  "animations": {
+    "root": "p:timing",
+    "container": "p:tnLst/p:par/p:tn/p:childTnLst/p:seq",
+    "presets": {
+      "fade": {
+        "type": "entrance",
+        "node": "p:anim",
+        "attr": "opacity",
+        "from": "0",
+        "to": "1"
+      },
+      "fly": {
+        "type": "entrance",
+        "node": "p:animMotion",
+        "path": "M 0 0 L {{destX}} {{destY}}"
+      },
+      "zoom": {
+        "type": "entrance",
+        "node": "p:animScale",
+        "from": "0,0",
+        "to": "100,100"
+      },
+      "pulse": {
+        "type": "emphasis",
+        "node": "p:animScale",
+        "repeatCount": "indefinite",
+        "autoReverse": "true"
+      }
+    },
+    "trigger": {
+      "click": "onBegin",
+      "afterPrevious": "onAfter",
+      "withPrevious": "onWith"
+    }
+  },
+  "transitions": {
+    "root": "p:transition",
+    "presets": {
+      "push": "push",
+      "wipe": "wipe",
+      "checker": "checker",
+      "dissolve": "dissolve"
+    }
+  }
+}

@@ -1,5 +1,11 @@
 {
+  "name": "ppt-master",
+  "version": "9.3.0",
+  "description": "Constraint-Driven Sandbox & Selective Rasterization Architecture",
+  "main": "engine.js",
   "dependencies": {
-    "pptxgenjs": "^4.0.1"
+    "pptxgenjs": "^4.0.1",
+    "playwright": "^1.42.1",
+    "dom-to-image-more": "^3.1.6"
   }
 }

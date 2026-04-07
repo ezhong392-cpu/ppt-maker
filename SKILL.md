@@ -1,95 +1,75 @@
 ---
 name: ppt-master
-description: "進階簡報大師：從零開始構建、編輯與分析專業級 PowerPoint。具備動態視覺分析、模組化開發流程與繁體中文排版優化。支援 PptxGenJS 與 MarkItDown 技術棧。"
+description: "進階簡報大師 V11.3.0：物理座標代管引擎 (Objective Physical Mapping)。實作 DNA-Scanner 掃描清單與 192 DPI 物理對立，確保 PPTX 與網頁預覽 1:1 等效。"
 license: MIT (Derived)
 metadata:
-  version: "2.0"
+  version: "11.3.0"
   category: productivity
-  engine: PptxGenJS
+  engine: "Organic Architecture: Playwright (Harvester) + PptxGenJS (Compiler)"
+  visual_standard: "K-PUNK EDITORIAL / Physical Parity"
+  l10n: "Traditional Chinese (Mandarin)"
+
 ---
 
-# PPT Master (簡報大師)
+# PPT Master (簡報大師 V11.3)
 
 ## 核心概述
 
-本技能專門用於處理企業級 PowerPoint 任務：從內容深度分析、範本自動化編輯，到透過 `PptxGenJS` 完全從零建構高質感的動態簡報。透過「一頁一模組」的架構，確保大型專案的可維護性與並行開發效率。
+PPT Master V11.3 採用「物理客觀對位」邏輯。系統不再依賴視覺寬容度，而是透過無頭瀏覽器 (Playwright) 進行 1:1 的座標收割。
 
-## 快速指南
+## DNA-Scanner 掃描規範 (規律掃描)
 
-| 任務類型 | 推薦工具 | 操作手冊 |
-|----------|----------|----------|
-| 內容分析與提取 | MarkItDown | 使用 `python -m markitdown input.pptx` |
-| 範本編輯/XML 渲染 | Python/JS | 參考 [編輯規範](references/slide-layouts.md) |
-| 高質感從零建構 | PptxGenJS | 參考 [建構流程](#建構簡報工作流) |
+在生成任何投影片之前，AI 必須自發執行以下「規律掃描」，以確保設計邏輯的客觀性：
 
-## 設計基準線
+### 1. 層級完整性 (Layer Integrity)
+- **Layer 0 (Background)**: 必須存在且為所有其他物件的底座。
+- **Layer 10-40 (Decorations)**: 裝飾層不得完全覆蓋文字區塊。
+- **Layer 50+ (Text-Topmost)**: 所有的「內容文字」必須處於 50 層以上。
 
-| 項目 | 規範 | 備註 |
-|------|------|------|
-| **預設尺寸** | 10" x 5.625" (16:9) | 現代寬螢幕標準 |
-| **色彩格式** | 6 位 Hex 色碼 (不含 #) | 例如 `"1A1A1A"` |
-| **繁體中文字體** | `"Microsoft JhengHei"` | 微軟正黑體 (優選) |
-| **英文字體** | `"Arial"` 或 `"Roboto"` | 無襯線字體 |
-| **技術架構** | 模組化 JS (One File Per Slide) | 專為並行開發優化 |
+### 2. 空間規律 (Spatial Logic)
+- **垂直間距**: 同類文字物件 (Paragraphs) 之間的垂直間距必須 >= 50px。
+- **邊界保護**: 物件中心點必須位於 (0,0) 至 (1920, 1080) 的畫布緩衝區內。
+- **文字渲染**: 標題字級必須 >= 40pt (53px)，副標題 >= 24pt (32px)。
 
-## 建構簡報工作流
+### 3. 本地化守衛 (L10n Guard)
+- **繁體中文指令**: 除非使用者明確要求，否則所有文字生成必須經過繁體中文校對流程。
 
-> [!IMPORTANT]
-> **第 0 步（強制前置，不可跳過）：讀取全域設計規範**
-> 在新增或修改任何一張投影片之前，AI **必須先完整閱讀** `references/slide-layouts.md`。
-> - 若 `slide-layouts.md` **自身有任何規則異動**，則必須觸發**全域合規掃描 (Global Compliance Scan)**：逐一核查所有 `slides/slide-XX.js` 中每個 `addShape / addText` 的 `(y + h) <= 5.0`，發現違規立即修正。
-> - 違反此步驟直接修改投影片，屬於**高風險工程操作**，後果是舊頁面存在隱性衝突。
+## 物理代位協議 (Physical Mapping Protocol)
 
-### 第 1 步：內容與受眾分析
-分析簡報主題、目標對象與情境調性。
+- **座標常量**: 
+    - 基準 DPI: 192。
+    - 換算公式: `PPT_Inch = Web_PX / 192`。
+- **局部點陣化 (Snapshotting)**:
+    - 凡包含 `filter: blur()`, `backdrop-filter`, `opacity < 1` 或 `mix-blend-mode` 的物件，Harvester 必須強制執行 **局部截圖** 並存至 `outputs/assets/snapshots/`。
+- **客觀證明**: 
+    - 每一次編譯必須產出 `mapping_report.json`，對齊每一個實體物件在 Web(px) 與 PPTX(Inch) 的精確位置。
 
-### 第 2 步：動態風格選定
-AI 根據主題動態生成或從 [設計系統](references/design-system.md) 挑選基準色盤。
+## 內容優先流程 (Content-First Workflow)
 
-### 第 3 步：頁面佈局規劃
-將每張投影片分類為封面、目錄、章節、內容或總結，並對應到 [佈局手冊](references/slide-layouts.md)。
+為確保設計與內容精確對位，AI 必須嚴格執行以下階段：
 
-### 第 4 步：平行開發投影片模組
-在 `slides/` 目錄下生成獨立的投影片檔案（如 `slide-01.js`, `slide-02.js`）。
+### 1. 文本草案階段 (Text Draft Phase)
+- **強制產出**: 在編寫任何 JS 投影片邏輯或 HTML 預覽之前，必須先產出 `presentation_content.md`。
+- **內容要求**: 每一頁投影片必須標註：
+    - 頁數與標題。
+    - 核心文字內容 (Core Content)。
+    - 視覺設計建議 (Visual Cues)。
+- **審核機制**: 必須明確徵求使用者確認或修改。
 
-### 第 5 步：核心引擎編譯
-執行 `node templates/engine.js <輸出路徑>.pptx` 將所有模組編譯為單一 `.pptx` 檔案。
+### 2. 進度鎖定 (Approval Lock)
+- 只有在使用者確認「文本 OK」後，方可進入「網頁生成」與「渲染器邏輯」開發。
 
-### 第 6 步（強制驗收）：合規掃描 + 產物驗證
-編譯完成後，逐一確認：
-- 是否所有 `(y + h) <= 5.0`（無方塊壓到引擎底線）
-- 是否所有字體均為安全字體（無 `Outfit` 等雲端字體）
-- 輸出的 `.pptx` 檔案是否可正常開啟
+### 3. 生成投影片 (Implementation)
+- 根據經核准的 `presentation_content.md` 進行 `slides/*.js` 的代碼撰寫。
 
 ---
 
-## 投影片模組格式
+## 投影片開發模式 (V11.2 Organ System)
 
-每張片子皆為一個獨立、可讀取的 JS 檔案：
+投影片應模組化為「器官」，使用 `Renderer` 提供的原子化組件：
 
 ```javascript
-// slide-01.js
-const pptxgen = require("pptxgenjs");
-
-const config = {
-  type: 'COVER',
-  index: 1,
-  title: '年度技術報告'
-};
-
-function createSlide(pres, theme) {
-  const slide = pres.addSlide();
-  slide.background = { color: theme.bg };
-
-  // 標題區域
-  slide.addText(config.title, {
-    x: 1, y: 2, w: 8, h: 1,
-    fontSize: 44, fontFace: "Microsoft JhengHei",
-    color: theme.primary, bold: true, align: "center"
-  });
-
-  return slide;
-}
-
-module.exports = { createSlide, config };
+// 使用 V11.2 原子化 PRIMITIVES
+renderer.rect({ x: 0, y: 0, w: 1920, h: 1080, color: "#121212", layer: 0 }); // 背景
+renderer.text({ content: "標題內容", x: 100, y: 150, fontSize: 48, layer: 50 }); // 文字
 ```

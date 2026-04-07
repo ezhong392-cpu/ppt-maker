@@ -1,0 +1,13 @@
+{
+  "name": "Antigravity Next-Gen",
+  "vibe": "AI/Tech",
+  "bg": "0B0E14",
+  "primary": "FFFFFF",
+  "secondary": "9AA0A6",
+  "accent": "00FF41",
+  "accent_alt": "4285F4",
+  "glass_bg": "FFFFFF",
+  "glass_opacity": 15,
+  "borderRadius": 0.15,
+  "depth": 2
+}
