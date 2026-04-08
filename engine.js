@@ -12,7 +12,7 @@ class Engine {
   constructor(projectPath) {
     this.projectPath = projectPath;
     this.pptx = new PptxGenJS();
-    this.PORT = 3192;
+    this.PORT = 0; // Dynamic allocation
     
     this.LAYOUT_NAME = 'MASTER_DNA_192';
     this.pptx.defineLayout({ name: this.LAYOUT_NAME, width: 10, height: 5.625 });
@@ -20,52 +20,54 @@ class Engine {
     this.PX_TO_INCH = 10 / 1920; 
   }
 
+
   toInches(px) {
     return parseFloat(px || 0) * this.PX_TO_INCH;
   }
 
+
   /**
-   * 精準色彩解析：支援 RGBA 並保留實體透明度
+   * 精準色彩解析 (對位 V11.7)
    */
   parseColor(colorStr) {
     if (!colorStr || colorStr === 'rgba(0, 0, 0, 0)' || colorStr === 'transparent' || colorStr === 'none') {
         return { hex: 'FFFFFF', transparency: 100, isTransparent: true };
     }
     
-    // 處理 rgba(r, g, b, a)
     const rgbaMatch = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
     if (rgbaMatch) {
-        const r = parseInt(rgbaMatch[1]).toString(16).padStart(2, '0');
-        const g = parseInt(rgbaMatch[2]).toString(16).padStart(2, '0');
-        const b = parseInt(rgbaMatch[3]).toString(16).padStart(2, '0');
+        const hex = [rgbaMatch[1], rgbaMatch[2], rgbaMatch[3]]
+            .map(x => parseInt(x).toString(16).padStart(2, '0'))
+            .join('')
+            .toUpperCase();
         const a = rgbaMatch[4] !== undefined ? parseFloat(rgbaMatch[4]) : 1;
         return { 
-            hex: (r + g + b).toUpperCase(), 
+            hex: hex, 
             transparency: Math.round((1 - a) * 100),
             isTransparent: a === 0
         };
     }
 
-    // 處理 #hex
     let hex = colorStr.replace('#', '').toUpperCase();
     if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
     return { hex: hex.length === 6 ? hex : 'FFFFFF', transparency: 0, isTransparent: false };
   }
 
   /**
-   * 解析 Shadow 字串並轉化為 PPT Glow/Shadow
+   * 解析 Shadow 字串並轉化為 PPT Glow
+   * V16.7 強化：整合 Spread 擴散
    */
   parseShadow(shadowStr) {
     if (!shadowStr || shadowStr === 'none') return null;
-    // 範例: "rgba(127, 0, 255, 0.3) 0px 0px 10px 0px"
     const colorMatch = shadowStr.match(/rgba?\(.+?\)/);
     const nums = shadowStr.replace(/rgba?\(.+?\)/, '').trim().split(/\s+/).map(s => parseInt(s));
     
     if (colorMatch && nums.length >= 3) {
         const colorInfo = this.parseColor(colorMatch[0]);
         const blur = nums[2]; 
+        const spread = nums.length >= 4 ? nums[3] : 0;
         return {
-            size: Math.max(2, blur),
+            size: Math.max(2, (blur + spread) * 0.5), 
             color: colorInfo.hex,
             opacity: 1 - (colorInfo.transparency / 100)
         };
@@ -92,95 +94,152 @@ class Engine {
         }
     });
 
-    return new Promise((resolve) => {
-        server.listen(this.PORT, '127.0.0.1', () => resolve(server));
+    return new Promise((resolve, reject) => {
+        server.listen(0, '127.0.0.1', () => resolve(server));
+        server.on('error', reject);
     });
   }
 
   async harvest(dataList) {
-    console.log(`📡 [ENGINE V15.3] 啟動 Digital Twin 自動映射收割...`);
+    console.log(`📡 [ENGINE] 啟動 V11.7+V16.8 混合動力收割...`);
     
+    const snapshotsDir = path.join(this.projectPath, 'outputs', 'assets', 'snapshots');
+    if (!fs.existsSync(snapshotsDir)) fs.mkdirSync(snapshotsDir, { recursive: true });
+
     const templatePath = path.join(__dirname, 'lib', 'canvas.template.html');
     let html = fs.readFileSync(templatePath, 'utf-8');
     html = html.replace('{{SLIDE_DATA}}', JSON.stringify(dataList));
-    html = html.replace('{{TITLE}}', 'V15.3 Digital Twin');
+    html = html.replace('{{TITLE}}', 'V11.7 Hybrid Engine');
     html = html.replace('{{CUSTOM_STYLES}}', '');
     
     const tempHtmlPath = path.join(this.projectPath, 'tmp_harvest.html');
     fs.writeFileSync(tempHtmlPath, html);
 
     const server = await this.startServer();
-    const browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    this.PORT = server.address().port;
+    console.log(`🚀 [SERVER] 啟動於埠號: ${this.PORT}`);
+    
+    try {
+        const browser = await chromium.launch({ headless: true });
+        try {
+            const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+            
+            // 橋接瀏覽器 Log 到 Node 端
+            page.on('console', msg => console.log(`🌍 [BROWSER] ${msg.text()}`));
 
-    await page.goto(`http://127.0.0.1:${this.PORT}/?harvest=true`);
-    await page.waitForLoadState('networkidle');
+            await page.goto(`http://127.0.0.1:${this.PORT}/?harvest=true`);
+            await page.waitForLoadState('networkidle');
 
-    const harvestedSlides = [];
+            // 注入 dom-to-image-more (點陣化核心)
+            await page.addScriptTag({ url: 'https://cdnjs.cloudflare.com/ajax/libs/dom-to-image-more/3.1.6/dom-to-image-more.min.js' });
 
-    for (let i = 0; i < dataList.slides.length; i++) {
-        await page.evaluate((idx) => window.setSlide(idx), i);
-        await page.waitForTimeout(1500); // 確保複雜濾鏡穩定
+            // 啟動視覺隔離模式
+            await page.evaluate(() => document.body.classList.add('is-purity-mode'));
 
-        const items = await page.evaluate(() => {
-            return Array.from(document.querySelectorAll('.slide-wrapper.active .layer-item')).map(el => {
-                const rect = el.getBoundingClientRect();
-                const style = window.getComputedStyle(el);
-                
-                // 自動捕捉全量屬性
-                return {
-                    id: el.id,
-                    type: el.getAttribute('data-type'),
-                    content: el.innerText || '',
-                    x: rect.left, y: rect.top, w: rect.width, h: rect.height,
-                    color: style.color,
-                    backgroundColor: style.backgroundColor,
-                    fontSize: parseFloat(style.fontSize),
-                    fontFace: style.fontFamily.split(',')[0].replace(/['"]/g, ''),
-                    fontWeight: style.fontWeight,
-                    textAlign: style.textAlign,
-                    opacity: parseFloat(style.opacity || 1),
-                    backdropFilter: style.backdropFilter || style.WebkitBackdropFilter || '',
-                    filter: style.filter || '',
-                    boxShadow: style.boxShadow || '',
-                    borderColor: style.borderColor,
-                    borderWidth: parseFloat(style.borderWidth),
-                    borderRadius: style.borderRadius
-                };
-            });
-        });
+            const harvestedSlides = [];
 
-        // 審計：輸出關鍵 ID 的實體顏色
-        items.forEach(it => {
-            if (it.id.includes('rect-04commander') || it.id.includes('rect-01cover')) {
-                console.log(`🔍 [AUDIT] ID: ${it.id} | BG: ${it.backgroundColor} | Shadow: ${it.boxShadow.substring(0, 30)}...`);
+            for (let i = 0; i < dataList.slides.length; i++) {
+                await page.evaluate((idx) => window.setSlide(idx), i);
+                // 等待字體與動畫穩定
+                await page.evaluate(() => document.fonts.ready);
+                await page.waitForTimeout(1500); 
+
+                const items = await page.evaluate(async ({ sIdx, snapDir }) => {
+                    const results = [];
+                    const elements = Array.from(document.querySelectorAll('.slide-wrapper.active .layer-item'));
+                    
+                    for (let elIdx = 0; elIdx < elements.length; elIdx++) {
+                        const el = elements[elIdx];
+                        console.log(`🔍 正在處理元素: ${el.id || elIdx} (Slide ${sIdx})`);
+                        const rect = el.getBoundingClientRect();
+                        const canvasRect = el.closest('.slide-canvas').getBoundingClientRect();
+                        const style = window.getComputedStyle(el);
+                        
+                        const complex = el.getAttribute('data-complex') === 'true';
+                        const hasBlur = (style.filter + style.backdropFilter).includes('blur');
+                        const exportType = (complex || hasBlur) ? 'image' : (el.getAttribute('data-type') || 'shape');
+
+
+                        
+                        const data = {
+                            id: el.id || `el-${sIdx}-${elIdx}`,
+                            type: el.getAttribute('data-type') || (el.innerText ? 'text' : 'shape'),
+                            export: exportType,
+                            content: el.innerText || '',
+                            x: rect.left - canvasRect.left, 
+                            y: rect.top - canvasRect.top, 
+                            w: rect.width, 
+                            h: rect.height,
+                            color: style.color,
+                            backgroundColor: style.backgroundColor,
+                            fontSize: parseFloat(style.fontSize),
+                            fontFace: style.fontFamily.split(',')[0].replace(/['"]/g, ''),
+                            fontWeight: style.fontWeight,
+                            textAlign: style.textAlign,
+                            opacity: parseFloat(style.opacity || 1),
+                            filter: style.filter || '',
+                            backdropFilter: style.backdropFilter || '',
+                            boxShadow: style.boxShadow || '',
+                            borderColor: style.borderColor,
+                            borderWidth: parseFloat(style.borderWidth),
+                            borderRadius: style.borderRadius
+                        };
+
+                        // 反推旋轉角度 (V11.7 經典邏輯)
+                        const transform = style.transform;
+                        if (transform && transform !== 'none') {
+                            const values = transform.split('(')[1].split(')')[0].split(',');
+                            const a = parseFloat(values[0]);
+                            const b = parseFloat(values[1]);
+                            data.rotation = Math.round(Math.atan2(b, a) * (180 / Math.PI));
+                        }
+
+                        if (exportType === 'image') {
+                            try {
+                                const dataUrl = await domtoimage.toPng(el, { 
+                                    width: rect.width * 2, height: rect.height * 2,
+                                    style: { transform: 'none', margin: '0' }
+                                });
+                                data.imageData = dataUrl;
+                            } catch (e) { data.export = 'shape'; }
+                        }
+
+                        results.push(data);
+                    }
+                    return results;
+                }, { sIdx: i, snapDir: snapshotsDir });
+
+                // 在 Node 端處理圖片存檔
+                for (const it of items) {
+                    if (it.export === 'image' && it.imageData) {
+                        const fileName = `${it.id}.png`;
+                        const snapPath = path.join(snapshotsDir, fileName);
+                        const base64Data = it.imageData.replace(/^data:image\/png;base64,/, "");
+                        fs.writeFileSync(snapPath, base64Data, 'base64');
+                        it.imagePath = snapPath;
+                        delete it.imageData;
+                    }
+                }
+
+                harvestedSlides.push({ name: dataList.slides[i].name, theme: dataList.slides[i].theme, items });
             }
-        });
-
-        harvestedSlides.push({ name: dataList.slides[i].name, theme: dataList.slides[i].theme, items });
+            return harvestedSlides;
+        } finally {
+            await browser.close();
+        }
+    } finally {
+        server.close();
+        if (fs.existsSync(tempHtmlPath)) fs.unlinkSync(tempHtmlPath);
     }
-
-    await browser.close();
-    server.close();
-    if (fs.existsSync(tempHtmlPath)) fs.unlinkSync(tempHtmlPath);
-    return harvestedSlides;
   }
 
   async compile(slides) {
-    console.log(`🚀 [PPT-MASTER V15.3] 開始 1:1 物理映射編譯...`);
+    console.log(`🚀 [ENGINE] 啟動混合對位編譯 (精準樣式 + 點陣化)...`);
     
     for (const slideData of slides) {
       const slide = this.pptx.addSlide();
       const bgInfo = this.parseColor(slideData.theme.bg);
       slide.background = { color: bgInfo.hex };
-
-      // 物理網格 (與網頁背景對焦)
-      for (let x = 0; x <= 1920; x += 32) {
-          slide.addShape(this.pptx.ShapeType.line, { x: this.toInches(x), y: 0, w: 0, h: 5.625, line: { color: '1A0033', width: 0.1, transparency: 85 }});
-      }
-      for (let y = 0; y <= 1080; y += 32) {
-          slide.addShape(this.pptx.ShapeType.line, { x: 0, y: this.toInches(y), w: 10, h: 0, line: { color: '1A0033', width: 0.1, transparency: 85 }});
-      }
 
       for (const item of slideData.items) {
         const bgInfo = this.parseColor(item.backgroundColor);
@@ -189,34 +248,41 @@ class Engine {
         
         const opts = {
           x: this.toInches(item.x), y: this.toInches(item.y), w: this.toInches(item.w), h: this.toInches(item.h),
-          fill: bgInfo.isTransparent ? null : { color: bgInfo.hex, transparency: Math.max(bgInfo.transparency, (1 - item.opacity) * 100) }
+          rotate: item.rotation || 0
         };
 
-        // 1. 自動模糊規約 (Filter & BackdropFilter Mapping)
+        // 背景填充與透明度疊加
+        const finalAlpha = Math.max(bgInfo.transparency, (1 - item.opacity) * 100);
+        opts.fill = bgInfo.isTransparent ? null : { color: bgInfo.hex, transparency: finalAlpha };
+
+        if (item.export === 'image' && item.imagePath) {
+            slide.addImage({ path: item.imagePath, ...opts });
+            continue;
+        }
+
+        // 濾鏡映射
         const blurMatch = (item.backdropFilter + item.filter).match(/blur\((\d+)px\)/);
-        if (blurMatch) {
-            opts.softEdge = parseInt(blurMatch[1]) * 1.2; 
-        }
+        if (blurMatch) opts.softEdge = parseInt(blurMatch[1]) * 1.2;
 
-        // 2. 自動陰影規約 (Shadow to Glow)
         const glowData = this.parseShadow(item.boxShadow);
-        if (glowData) {
-            opts.glow = glowData;
-        }
+        if (glowData) opts.glow = glowData;
 
-        // 3. 邊框與圓角
         if (item.borderWidth > 0) {
             opts.line = { color: borderInfo.hex, width: item.borderWidth * 0.5, transparency: borderInfo.transparency };
         }
         if (item.borderRadius && parseInt(item.borderRadius) > 0) {
-            opts.rectRadius = parseInt(item.borderRadius) / 10;
+            opts.rectRadius = parseInt(item.borderRadius) / 20;
         }
 
         if (item.type === 'text') {
+            opts.w += this.toInches(10); // V11.7 文字緩衝
             opts.fontSize = item.fontSize * 0.375;
             opts.color = textInfo.hex;
+
+
             opts.fontFace = item.fontFace;
             opts.align = item.textAlign;
+            opts.valign = 'middle';
             opts.bold = parseInt(item.fontWeight) > 400;
             slide.addText(item.content, opts);
         } else {
@@ -225,7 +291,8 @@ class Engine {
       }
     }
 
-    const outputPath = path.join(this.projectPath, 'outputs', 'ppt-master_V15_3_TWIN.pptx');
+    const outputPath = path.join(this.projectPath, 'outputs', 'ppt-master_V16_8_HYBRID_STRAY.pptx');
+
     if (!fs.existsSync(path.dirname(outputPath))) fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     await this.pptx.writeFile({ fileName: outputPath });
     console.log(`✅ [COMPLETE] V15.3 自動映射成功: ${outputPath}`);
@@ -252,8 +319,14 @@ async function run() {
     }
 
     const truthSlides = await engine.harvest(rawDataList);
+    fs.writeFileSync(path.join(targetPath, 'outputs', 'mapping_report.json'), JSON.stringify(truthSlides, null, 2));
     await engine.compile(truthSlides);
+
 }
 
-if (require.main === module) run().catch(console.error);
+if (require.main === module) run().catch(err => {
+    fs.writeFileSync(path.join(__dirname, 'CRASH.txt'), err.stack || err.toString());
+    console.error(`❌ [ENGINE CRASH] Check CRASH.txt for details`);
+    process.exit(1);
+});
 module.exports = Engine;

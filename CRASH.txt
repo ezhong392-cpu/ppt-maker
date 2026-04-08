@@ -1,0 +1,5 @@
+Error: Too many arguments. If you need to pass more than 1 argument to the function wrap them in an object.
+    at assertMaxArguments (d:\project\ppt\.agents\skills\ppt-master\node_modules\playwright-core\lib\client\jsHandle.js:97:11)
+    at Page.evaluate (d:\project\ppt\.agents\skills\ppt-master\node_modules\playwright-core\lib\client\page.js:399:44)
+    at Engine.harvest (d:\project\ppt\.agents\skills\ppt-master\engine.js:145:42)
+    at async run (d:\project\ppt\.agents\skills\ppt-master\engine.js:314:25)
