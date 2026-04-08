@@ -7,154 +7,145 @@
   <style>
     :root {
       --sidebar-w: 260px; --topbar-h: 60px;
-      --bg-deep: #0D1117; --bg-inner: #161B22; --bg-card: #21262D;
-      --primary: #58a6ff; --accent: #f0883e;
+      --bg-deep: #05070A; --bg-inner: #0D1117; --bg-card: #161B22;
+      --primary: #7F00FF; --accent: #00FFD1;
       --text-main: #E6EDF3; --text-muted: #8B949E;
       --glass: rgba(255, 255, 255, 0.05);
       --border: #30363D;
     }
-    * { box-sizing: border-box; margin:0; padding:0; }
-    body { background: var(--bg-deep); color: var(--text-main); font-family: "Inter", "Microsoft JhengHei", system-ui, sans-serif; display: flex; height: 100vh; overflow: hidden; }
+    * { box-sizing: border-box; margin:0; padding:0; -webkit-font-smoothing: antialiased; }
+    body { background: var(--bg-deep); color: var(--text-main); font-family: "Inter", system-ui, sans-serif; display: flex; height: 100vh; overflow: hidden; }
 
     /* Left Sidebar */
-    .sidebar-left { width: var(--sidebar-w); background: var(--bg-inner); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
-    .brand { padding: 20px; font-weight: 800; font-size: 1rem; border-bottom: 1px solid var(--border); color: var(--primary); letter-spacing: 1.5px; display: flex; align-items: center; gap: 10px; }
-    .brand::before { content: ""; width: 12px; height: 12px; background: var(--primary); border-radius: 2px; }
+    .sidebar-left { width: var(--sidebar-w); background: var(--bg-inner); border-right: 1px solid var(--border); display: flex; flex-direction: column; z-index: 1001; }
+    .brand { padding: 20px; font-weight: 800; font-size: 0.9rem; border-bottom: 1px solid var(--border); color: var(--primary); letter-spacing: 1.5px; }
     #thumb-list { flex: 1; overflow-y: auto; padding: 12px; }
-    #thumb-list::-webkit-scrollbar { width: 4px; }
-    #thumb-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
-    .slide-thumb { padding: 10px 14px; margin-bottom: 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; font-size: 0.8rem; transition: 0.2s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.6; }
+    .slide-thumb { padding: 10px 14px; margin-bottom: 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; font-size: 0.8rem; transition: 0.2s; opacity: 0.6; }
     .slide-thumb:hover { background: var(--glass); opacity: 1; }
-    .slide-thumb.active { background: rgba(88, 166, 255, 0.15); border-color: var(--primary); color: #fff; opacity: 1; font-weight: 600; }
+    .slide-thumb.active { background: rgba(127, 0, 255, 0.15); border-color: var(--primary); color: #fff; opacity: 1; font-weight: 600; }
 
     /* Right Sidebar (Inspector) */
-    .sidebar-right { width: var(--sidebar-w); background: var(--bg-inner); border-left: 1px solid var(--border); display: flex; flex-direction: column; }
+    .sidebar-right { width: var(--sidebar-w); background: var(--bg-inner); border-left: 1px solid var(--border); display: flex; flex-direction: column; z-index: 1001; }
     .tabs { display: flex; padding: 8px; border-bottom: 1px solid var(--border); gap: 4px; }
-    .tab-btn { flex: 1; padding: 6px; font-size: 11px; font-weight: 700; color: var(--text-muted); cursor: pointer; border-radius: 4px; text-align: center; border: 1px solid transparent; transition: 0.2s; }
-    .tab-btn:hover { background: var(--glass); }
+    .tab-btn { flex: 1; padding: 6px; font-size: 11px; font-weight: 700; color: var(--text-muted); cursor: pointer; border-radius: 4px; text-align: center; border: 1px solid transparent; }
     .tab-btn.active { background: var(--bg-card); color: var(--primary); border-color: var(--border); }
-    
-    .panel { flex: 1; overflow-y: scroll !important; padding: 12px; font-size: 11px; scroll-behavior: smooth; pointer-events: all; }
-    .panel::-webkit-scrollbar { width: 6px; }
-    .panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-    
-    .list-item { padding: 10px; border-radius: 6px; background: var(--bg-card); margin-bottom: 8px; border: 1px solid var(--border); transition: 0.2s; cursor: pointer; position: relative; }
-    .list-item:hover { border-color: var(--primary); background: rgba(88, 166, 255, 0.05); }
-    .list-item.highlighted { border-color: var(--accent); background: rgba(240, 136, 62, 0.1); }
-    .list-item b { color: var(--primary); margin-right: 5px; font-family: monospace; }
+    .panel { flex: 1; overflow-y: auto; padding: 12px; font-size: 11px; }
+    .list-item { padding: 10px; border-radius: 6px; background: var(--bg-card); margin-bottom: 8px; border: 1px solid var(--border); cursor: pointer; }
+    .list-item b { color: var(--primary); margin-right: 5px; }
     .list-item-meta { display: block; font-size: 10px; color: var(--text-muted); margin-top: 4px; line-height: 1.4; }
 
     /* Main Content Area */
     .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
-    .topbar { height: var(--topbar-h); background: var(--bg-inner); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; z-index: 100; }
-    .view-info h1 { font-size: 0.95rem; font-weight: 700; color: #fff; }
-    .view-info span { font-size: 0.7rem; color: var(--text-muted); }
+    .topbar { height: var(--topbar-h); background: var(--bg-inner); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; z-index: 1000; }
+    .view-info h1 { font-size: 0.9rem; font-weight: 700; color: #fff; }
+    .topbar-controls { display: flex; align-items: center; gap: 15px; }
 
     /* Workspace */
     #workspace { 
       flex: 1; position: relative; display: flex; align-items: center; justify-content: center; 
-      background: #010409; /* 更深的背景色 */
-      overflow: hidden; 
-      /* 加入標尺感背景 */
-      background-image: 
-        linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
-      background-size: 50px 50px;
+      background: #010409; overflow: hidden; 
+      background-image: radial-gradient(circle at 2px 2px, rgba(255,255,255,0.03) 1px, transparent 0);
+      background-size: 40px 40px;
     }
-    .slide-wrapper { 
-        position: absolute; width: 1920px; height: 1080px; 
-        opacity: 0; pointer-events: none; transition: opacity 0.5s ease;
-        display: flex; align-items: center; justify-content: center;
-    }
+    .slide-wrapper { position: absolute; width: 1920px; height: 1080px; opacity: 0; pointer-events: none; transition: opacity 0.4s ease; }
     .slide-wrapper.active { opacity: 1; pointer-events: all; }
-    
     .canvas-container { 
         width: 1920px; height: 1080px; background: #000;
-        box-shadow: 0 0 0 1px rgba(255,255,255,0.1), 0 50px 150px rgba(0,0,0,1);
-        position: relative; overflow: hidden;
+        box-shadow: 0 40px 100px rgba(0,0,0,0.9);
+        position: relative; border-radius: 4px; overflow: hidden;
     }
-    .slide-canvas { width: 100%; height: 100%; position: relative; background: #0D1117; }
+    .slide-canvas { width: 100%; height: 100%; position: relative; display: block; }
 
-    /* Floating Navigation Controls */
-    .page-indicator { font-size: 12px; font-weight: 800; font-family: monospace; color: var(--primary); min-width: 50px; text-align: center; }
+    /* Utility Styles */
+    .zoom-tag { background: var(--bg-card); padding: 4px 10px; border-radius: 10px; font-size: 10px; font-weight: 700; border: 1px solid var(--border); color: var(--text-muted); cursor: pointer; }
+    .zoom-tag.active { border-color: var(--primary); color: var(--primary); }
 
-    /* Layer Items Interaction */
     .layer-item { position: absolute; }
     
-    /* Double-Link Highlight */
-    .layer-item.highlight-pulse { 
-        outline: 4px solid var(--accent) !important; 
-        outline-offset: 4px;
-        box-shadow: 0 0 30px var(--accent);
-        z-index: 99999 !important;
+    /* Highlight & Label System */
+    .hl-frame { 
+      position: absolute; border: 2px solid var(--primary); pointer-events: none; z-index: 9999;
+      display: none; box-shadow: 0 0 15px var(--primary); transition: all 0.1s;
     }
-    .layer-item.highlight-pulse::after { opacity: 1; background: var(--accent); }
+    .hl-label {
+      position: absolute; top: -20px; left: 0; background: var(--primary); color: #fff;
+      font-size: 10px; padding: 2px 6px; border-radius: 4px; font-family: 'JetBrains Mono', monospace;
+      white-space: nowrap; pointer-events: none;
+    }
+    .layer-item:hover::after {
+      content: attr(id); position: absolute; top: -18px; left: 0; 
+      background: rgba(0,0,0,0.8); color: var(--accent); font-size: 9px; 
+      padding: 1px 4px; border-radius: 2px; z-index: 1000;
+    }
 
     {{CUSTOM_STYLES}}
-
-    /* Animations */
-    @keyframes fadeInUp { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: translateY(0); } }
-    @keyframes zoomIn { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: scale(1); } }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-    
-    .animated { opacity: 0; animation-fill-mode: both; animation-duration: 0.8s; }
-    .active .animated { opacity: 1; }
-    .ani-fadeInUp { animation-name: fadeInUp; }
-    .ani-zoomIn { animation-name: zoomIn; }
-    .ani-fadeIn { animation-name: fadeIn; }
+    .animated { opacity: 0; animation: fadeIn 0.8s forwards; }
 
-    /* 1:1 Physical Mode */
-    .is-1to1-mode #workspace { overflow: auto !important; display: block !important; padding: 40px !important; align-items: flex-start !important; justify-content: flex-start !important; }
-    .is-1to1-mode .slide-wrapper { position: static !important; display: none; margin: 0 auto 100px auto; }
+    /* 1:1 Physical Mode (Show Window) */
+    .is-1to1-mode { --sidebar-w: 0px; }
+    .is-1to1-mode .sidebar-left, .is-1to1-mode .sidebar-right { display: none !important; }
+    .is-1to1-mode .topbar { border-bottom: none; background: rgba(13,17,23,0.8); backdrop-filter: blur(10px); position: fixed; top: 0; left: 0; width: 100%; transition: opacity 0.3s; opacity: 0; }
+    .is-1to1-mode .topbar:hover { opacity: 1; }
+    .is-1to1-mode #workspace { overflow: auto !important; display: block !important; padding: 0 !important; background: #000; }
+    .is-1to1-mode .slide-wrapper { position: static !important; display: none; margin: 0 auto; }
     .is-1to1-mode .slide-wrapper.active { display: block !important; }
-    .is-1to1-mode .canvas-container { transform: none !important; margin: 0 auto !important; }
+    .is-1to1-mode .canvas-container { transform: none !important; margin: 0 auto; box-shadow: none; border-radius: 0; }
 
-    /* Harvest Mode: Clean 1:1 Capture */
-    body.is-harvest-mode { background: #000; }
+    /* V12.9 Harvest Mode Physical Fix (1:1 Zero-Offset) */
     .is-harvest-mode .sidebar-left, 
     .is-harvest-mode .sidebar-right, 
     .is-harvest-mode .topbar { display: none !important; }
-    .is-harvest-mode #workspace { padding: 0 !important; background: none !important; display: block !important; }
-    .is-harvest-mode .slide-wrapper { position: static !important; opacity: 1 !important; pointer-events: all !important; display: block !important; margin-bottom: 2000px; }
-    .is-harvest-mode .canvas-container { transform: none !important; margin: 0 !important; box-shadow: none !important; border: none !important; }
+    
+    .is-harvest-mode body { background: #000; overflow: hidden; }
+    .is-harvest-mode .main, 
+    .is-harvest-mode #workspace { 
+        position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+        display: block !important; overflow: visible !important;
+        padding: 0 !important; margin: 0 !important; background: #000; 
+    }
+    .is-harvest-mode .slide-wrapper { 
+      position: absolute !important; top: 0; left: 0;
+      width: 1920px; height: 1080px;
+      display: none !important; /* 收割時由腳本逐一切換 active */
+      opacity: 1 !important; 
+      pointer-events: all !important;
+      margin: 0 !important;
+    }
+    .is-harvest-mode .slide-wrapper.active { display: block !important; }
+    .is-harvest-mode .canvas-container { transform: none !important; margin: 0 !important; border-radius: 0; box-shadow: none; }
+
+    .list-item.highlighted { background: rgba(127, 0, 255, 0.2); border-color: var(--primary); }
   </style>
 </head>
 <body>
   <div class="sidebar-left">
-    <div class="brand">PPT MASTER V9.3.3</div>
+    <div class="brand">PPT MASTER ELITE</div>
     <div id="thumb-list"></div>
   </div>
 
   <div class="main">
     <div class="topbar">
       <div class="view-info">
-        <h1 id="slide-name">Initializing Sandbox...</h1>
-        <span>V9.3.3 High-Fidelity Workspace</span>
+         <h1 id="slide-name">Loading...</h1>
       </div>
-
-      <!-- 分頁控制項移至頂部，不再遮擋畫布 -->
-      <div class="page-nav-top" style="display: flex; align-items: center; gap: 12px; background: var(--bg-card); padding: 4px 16px; border-radius: 20px; border: 1px solid var(--border);">
-        <button class="nav-btn" onclick="prevSlide()" style="font-size: 14px;">❮</button>
-        <div class="page-indicator" style="font-size: 11px; font-weight: 800; font-family: monospace; color: var(--primary);"><span id="curr-p">1</span> / <span id="total-p">1</span></div>
-        <button class="nav-btn" onclick="nextSlide()" style="font-size: 14px;">❯</button>
-      </div>
-
-      <div class="actions" style="display:flex; align-items:center; gap:20px;">
-         <button id="btn-1to1" onclick="toggle1to1()" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); padding:8px 16px; border-radius:6px; font-weight:700; cursor:pointer; font-size:12px;">1:1 檢視</button>
-         <div style="background:var(--bg-card); padding:4px 12px; border-radius:15px; font-size:10px; font-weight:700; color:var(--text-muted); border:1px solid var(--border);">
-           ZOOM: <span id="zoom-text">100%</span>
-         </div>
-         <button onclick="confirmCompile()" style="background:var(--primary); color:#000; border:none; padding:8px 16px; border-radius:6px; font-weight:700; cursor:pointer; font-size:12px;">COMPILE PPTX</button>
+      <div class="topbar-controls">
+         <div class="zoom-tag" id="btn-1to1" onclick="toggle1to1()">1:1 MODE</div>
+         <div class="zoom-tag">ZOOM: <span id="zoom-text">AUTO</span></div>
+         <button onclick="confirmCompile()" class="zoom-tag" style="background:var(--primary); color:#000; border:none;">COMPILE</button>
       </div>
     </div>
-    
-    <div id="workspace"></div>
+    <div id="workspace">
+       <div id="hl-frame" class="hl-frame">
+          <div id="hl-label" class="hl-label">ID</div>
+       </div>
+    </div>
   </div>
 
   <div class="sidebar-right">
     <div class="tabs">
-      <div class="tab-btn active" id="tab-ani" onclick="switchPanel('ani')">動畫轉場</div>
-      <div class="tab-btn" id="tab-layer" onclick="switchPanel('layer')">圖層目錄</div>
+      <div class="tab-btn active" id="tab-ani" onclick="switchPanel('ani')">動畫</div>
+      <div class="tab-btn" id="tab-layer" onclick="switchPanel('layer')">圖層</div>
     </div>
     <div id="panel-content" class="panel"></div>
   </div>
@@ -168,24 +159,20 @@
     function init() {
       if (isHarvestMode) {
           document.body.classList.add('is-harvest-mode');
-          // 收割模式強制 1:1
           document.body.classList.add('is-1to1-mode');
       }
       const workspace = document.getElementById('workspace');
       const thumbList = document.getElementById('thumb-list');
-      document.getElementById('total-p').innerText = DATA.slides.length;
 
       DATA.slides.forEach((slide, idx) => {
-        // Thumbnail
+        // Thumbnail Generation
         const thumb = document.createElement('div');
         thumb.className = `slide-thumb ${idx === 0 ? 'active' : ''}`;
         thumb.id = `thumb-${idx}`;
-        thumb.title = slide.name;
         thumb.innerText = `${idx + 1}. ${slide.name}`;
         thumb.onclick = () => setSlide(idx);
         thumbList.appendChild(thumb);
 
-        // Slide Wrapper
         const wrap = document.createElement('div');
         wrap.className = `slide-wrapper ${idx === 0 ? 'active' : ''}`;
         wrap.id = `wrap-${idx}`;
@@ -199,7 +186,15 @@
 
         slide.buffer.forEach(item => {
            const el = renderItem(item);
-           if(el) canvas.appendChild(el);
+           if(el) {
+               // Reverse Sync: Mouse-to-Sidebar
+               el.onmouseenter = () => {
+                   highlightElement(item.id);
+                   syncToSidebar(item.id);
+               };
+               el.onmouseleave = hideHighlight;
+               canvas.appendChild(el);
+           }
         });
 
         container.appendChild(canvas);
@@ -207,12 +202,10 @@
         workspace.appendChild(wrap);
       });
 
-      // Events
       window.addEventListener('resize', autoScale);
       window.addEventListener('wheel', handleWheel, { passive: false });
-      
       autoScale();
-      updateSidebar();
+      setSlide(0);
     }
 
     function renderItem(item) {
@@ -220,10 +213,6 @@
       const el = document.createElement('div');
       el.className = 'layer-item ' + (opt.class || '');
       el.id = item.id; 
-      el.setAttribute('data-id', item.id);
-      el.setAttribute('data-layer', item.layer || 0); // 注入實體層級
-      el.setAttribute('data-export', opt.export || 'vector');
-      el.setAttribute('data-complex', item.isComplex ? 'true' : 'false'); // 觸發物理收割磁鐵
       
       el.style.left = `${opt.x}px`;
       el.style.top = `${opt.y}px`;
@@ -231,22 +220,26 @@
       el.style.height = opt.h ? `${opt.h}px` : 'auto';
       el.style.zIndex = item.layer;
       
-      // 直接注入客觀樣式 (Direct CSS Injection)
+      // V12.5 Physical Harvesting Tags
+      el.setAttribute('data-layer', item.layer);
+      el.setAttribute('data-type', item.type);
+      if (opt.exportType) el.setAttribute('data-export', opt.exportType);
+      if (item.isComplex) el.setAttribute('data-complex', 'true');
+      
       if (opt.style) el.style.cssText += opt.style;
 
       if (item.animation) {
         el.classList.add('animated');
-        el.classList.add('ani-' + (item.animation.type || 'fadeIn'));
         el.style.animationDelay = `${item.animation.delay || 0}ms`;
       }
 
       if (item.type === 'text') {
-        el.style.fontSize = `${opt.fontSize}px`; // 移除 1.33 縮放
+        el.style.fontSize = `${opt.fontSize}px`;
         el.style.color = opt.color.startsWith('#') ? opt.color : `#${opt.color}`;
         el.style.textAlign = opt.align || 'left';
         el.style.fontFamily = `'${opt.fontFace}', sans-serif`;
         el.style.fontWeight = opt.bold ? '700' : '400';
-        el.style.lineHeight = opt.lineHeight || '1.2';
+        el.style.lineHeight = opt.lineHeight || '1.1';
         el.innerHTML = (String(item.content)).replace(/\n/g, '<br>');
       } else if (item.type === 'image') {
         el.style.backgroundImage = `url('${opt.path.startsWith('http') ? opt.path : '../' + opt.path}')`;
@@ -258,27 +251,19 @@
         if(opt.line) el.style.border = `${opt.line.width}px solid #${opt.line.color}`;
         if(opt.rectRadius) el.style.borderRadius = `${opt.rectRadius}px`;
       }
-
-      // Canvas to Sidebar Interaction
-      el.onmouseenter = () => highlightInSidebar(item.id);
-      el.onmouseleave = () => unhighlightInSidebar(item.id);
-
       return el;
     }
 
     function setSlide(idx) {
-      if(idx < 0 || idx >= DATA.slides.length) return;
-      
+      if(idx < 0 || idx >= DATA.slides.length || !document.getElementById(`wrap-${idx}`)) return;
       document.querySelectorAll('.slide-wrapper').forEach(w => w.classList.remove('active'));
       document.querySelectorAll('.slide-thumb').forEach(t => t.classList.remove('active'));
       
       activeIdx = idx;
-      const wrap = document.getElementById(`wrap-${idx}`);
-      wrap.classList.add('active');
+      document.getElementById(`wrap-${idx}`).classList.add('active');
       document.getElementById(`thumb-${idx}`).classList.add('active');
       document.getElementById('slide-name').innerText = DATA.slides[idx].name;
-      document.getElementById('curr-p').innerText = idx + 1;
-      
+      hideHighlight();
       updateSidebar();
     }
 
@@ -287,13 +272,12 @@
 
     let lastScroll = 0;
     function handleWheel(e) {
-      const isOverSidebar = e.target.closest('.panel') || e.target.closest('#thumb-list');
-      if (isOverSidebar) return; // Allow natural scrolling in sidebars
-
+      const isOverSidebar = e.target.closest('.sidebar-right') || e.target.closest('.sidebar-left');
+      if (isOverSidebar) return;
+      
       e.preventDefault();
       const now = Date.now();
       if(now - lastScroll < 800) return;
-      
       if(e.deltaY > 20) { nextSlide(); lastScroll = now; }
       else if(e.deltaY < -20) { prevSlide(); lastScroll = now; }
     }
@@ -305,10 +289,7 @@
       }
       const workspace = document.getElementById('workspace');
       if(!workspace) return;
-      const availableW = workspace.clientWidth - 80;
-      const availableH = workspace.clientHeight - 80;
-      const finalScale = Math.min(availableW / 1920, availableH / 1080);
-      
+      const finalScale = Math.min(workspace.clientWidth / 1920, workspace.clientHeight / 1080) * 0.95;
       document.querySelectorAll('.canvas-container').forEach(el => {
         el.style.transform = `scale(${finalScale})`;
       });
@@ -318,16 +299,9 @@
     function toggle1to1() {
         const isEnabled = document.body.classList.toggle('is-1to1-mode');
         const btn = document.getElementById('btn-1to1');
+        btn.classList.toggle('active', isEnabled);
         if (isEnabled) {
-            btn.style.background = 'var(--primary)';
-            btn.style.color = '#000';
-            btn.innerText = '取消 1:1';
-            // 清除縮毀
             document.querySelectorAll('.canvas-container').forEach(el => el.style.transform = 'none');
-        } else {
-            btn.style.background = 'var(--bg-card)';
-            btn.style.color = 'var(--text-main)';
-            btn.innerText = '1:1 檢視';
         }
         autoScale();
     }
@@ -339,59 +313,86 @@
       updateSidebar();
     }
 
+    function highlightElement(id) {
+      const el = document.getElementById(id);
+      if(!el) return;
+      const frame = document.getElementById('hl-frame');
+      const label = document.getElementById('hl-label');
+      
+      const rect = el.getBoundingClientRect();
+      const workspaceRect = document.getElementById('workspace').getBoundingClientRect();
+      
+      // Calculate relative pos scaled to workspace scroll
+      const container = el.closest('.canvas-container');
+      const scaleStr = window.getComputedStyle(container).transform;
+      let scale = 1;
+      if(scaleStr && scaleStr !== 'none') {
+          scale = parseFloat(scaleStr.split(',')[0].replace('matrix(', ''));
+      }
+
+      frame.style.display = 'block';
+      frame.style.width = el.offsetWidth * scale + 'px';
+      frame.style.height = el.offsetHeight * scale + 'px';
+      frame.style.left = (rect.left - workspaceRect.left + document.getElementById('workspace').scrollLeft) + 'px';
+      frame.style.top = (rect.top - workspaceRect.top + document.getElementById('workspace').scrollTop) + 'px';
+      
+      label.innerText = id;
+    }
+
+    function syncToSidebar(id) {
+       if (document.body.classList.contains('is-1to1-mode')) return; // Zen Mode skip
+       const items = document.querySelectorAll('.list-item');
+       items.forEach(it => it.classList.remove('highlighted'));
+       const target = Array.from(items).find(it => it.dataset.id === id);
+       if(target) {
+           target.classList.add('highlighted');
+           target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+       }
+    }
+
+    function hideHighlight() {
+      const frame = document.getElementById('hl-frame');
+      if(frame) frame.style.display = 'none';
+      document.querySelectorAll('.list-item').forEach(it => it.classList.remove('highlighted'));
+    }
+
     function updateSidebar() {
       const panel = document.getElementById('panel-content');
+      if(!panel) return;
       panel.innerHTML = '';
       const slide = DATA.slides[activeIdx];
 
       if(currPanel === 'ani') {
-        slide.buffer.filter(i => i.animation).sort((a,b)=>(a.animation.order||0)-(b.animation.order||0)).forEach((item, i) => {
+        const aniItems = slide.buffer.filter(i => i.animation);
+        if(aniItems.length === 0) {
+            panel.innerHTML = `<div style="text-align:center; padding-top:40px; color:var(--text-muted)">無動畫數據</div>`;
+            return;
+        }
+        aniItems.forEach((item, i) => {
           const div = document.createElement('div');
           div.className = 'list-item';
-          div.innerHTML = `<b>#${item.animation.order || i+1}</b> ${item.animation.type}<br><span class="list-item-meta">Delay: ${item.animation.delay}ms | Target: ${item.type}</span>`;
+          div.dataset.id = item.id;
+          div.onmouseenter = () => highlightElement(item.id);
+          div.onmouseleave = hideHighlight;
+          div.innerHTML = `<b>#${i+1}</b> ${item.animation.type}<br><span class="list-item-meta">Delay: ${item.animation.delay}ms | Target: ${item.type}</span>`;
           panel.appendChild(div);
         });
       } else {
         slide.buffer.forEach(item => {
           const div = document.createElement('div');
           div.className = 'list-item';
-          div.id = `sidebar-item-${item.id}`;
-          div.innerHTML = `<span style="font-size:9px; color:var(--primary); display:block; margin-bottom:4px; font-family:monospace;">ID: ${item.id}</span><b>L${item.layer}</b> ${item.type.toUpperCase()}<br><span class="list-item-meta">Pos: ${Math.round(item.options.x)}, ${Math.round(item.options.y)}<br>Size: ${Math.round(item.options.w)}x${Math.round(item.options.h)}</span>`;
-          
-          // Sidebar to Canvas Interaction
-          div.onmouseenter = () => highlightOnCanvas(item.id);
-          div.onmouseleave = () => unhighlightOnCanvas(item.id);
-          div.onclick = () => scrollToCanvasItem(item.id);
-
+          div.dataset.id = item.id;
+          div.onmouseenter = () => highlightElement(item.id);
+          div.onmouseleave = hideHighlight;
+          div.innerHTML = `<b>L${item.layer}</b> ${item.type.toUpperCase()}<br><span class="list-item-meta">ID: ${item.id}<br>Pos: ${Math.round(item.options.x)}, ${Math.round(item.options.y)}</span>`;
           panel.appendChild(div);
         });
       }
     }
 
-    function highlightOnCanvas(id) {
-       const el = document.getElementById(id);
-       if(el) el.classList.add('highlight-pulse');
-    }
-    function unhighlightOnCanvas(id) {
-       const el = document.getElementById(id);
-       if(el) el.classList.remove('highlight-pulse');
-    }
-
-    function highlightInSidebar(id) {
-       const div = document.getElementById(`sidebar-item-${id}`);
-       if(div) {
-         div.classList.add('highlighted');
-         div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-       }
-    }
-    function unhighlightInSidebar(id) {
-       const div = document.getElementById(`sidebar-item-${id}`);
-       if(div) div.classList.remove('highlighted');
-    }
-
     function confirmCompile() {
-      if(confirm('視覺檢查無誤？即將開始物理截取與 PPTX 生成。')) {
-        alert('請手動關閉瀏覽器，並在終端機輸入 node engine.js "專案路徑" --approve');
+      if(confirm('視覺檢查無誤？即將開始製作 PPTX。')) {
+        alert('請在終端機輸入 node engine.js "專案路徑" --approve');
       }
     }
 

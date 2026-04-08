@@ -38,7 +38,9 @@ class Harvester {
 
         try {
             await this.page.goto(fileUrl, { waitUntil: 'networkidle' });
+            // V12.6 強化：等待字體與動態 JS 渲染完成
             await this.page.evaluate(() => document.fonts.ready);
+            await this.page.waitForTimeout(1500); 
 
             // 注入 dom-to-image-more
             const scriptPath = path.join(__dirname, '../node_modules/dom-to-image-more/dist/dom-to-image-more.min.js');
@@ -53,6 +55,15 @@ class Harvester {
             
             for (let sIdx = 0; sIdx < slides.length; sIdx++) {
                 const canvas = slides[sIdx];
+                
+                // V12.8 關鍵修復：將投影片滾動到視口，否則 getBoundingClientRect 會回傳 0 (解決擠在左上角問題)
+                await canvas.evaluate(el => {
+                    el.scrollIntoView();
+                    el.style.visibility = 'visible';
+                    el.style.display = 'block';
+                });
+                await this.page.waitForTimeout(500); // 給予佈局重排時間
+
                 const items = [];
                 const nodes = await canvas.$$('.layer-item');
                 
@@ -63,25 +74,31 @@ class Harvester {
                     
                     // 採集座標與樣式 (在瀏覽器中執行)
                     const payload = await node.evaluate(async (el) => {
-                        const r = el.getBoundingClientRect();
-                        const c = el.parentElement.getBoundingClientRect();
                         const style = window.getComputedStyle(el);
                         const complexAttr = el.getAttribute('data-complex') === 'true';
                         const exportType = complexAttr ? 'image' : (el.getAttribute('data-export') || 'vector');
                         const id = el.id;
 
                         // 解析 RGBA 色碼 (提取 Hex 與 Alpha)
+                        // 解析色彩並分離 Alpha (對齊 OOXML 規範)
                         function parseColor(col) {
                             if (!col || col === 'rgba(0, 0, 0, 0)' || col === 'transparent') 
                                 return { hex: null, alpha: 0 };
                             
                             const rgba = col.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
                             if (rgba) {
-                                const hex = "#" + [rgba[1], rgba[2], rgba[3]].map(x => parseInt(x).toString(16).padStart(2, '0')).join('').toUpperCase();
+                                const hex = [rgba[1], rgba[2], rgba[3]]
+                                    .map(x => parseInt(x).toString(16).padStart(2, '0'))
+                                    .join('')
+                                    .toUpperCase(); // OOXML 期望大寫且無 #
                                 const alpha = rgba[4] ? parseFloat(rgba[4]) : 1;
                                 return { hex, alpha };
                             }
-                            return { hex: col, alpha: 1 };
+                            
+                            // 處理 Hex 格式
+                            let hex = col.replace('#', '');
+                            if (hex.length === 3) hex = hex.split('').map(x => x+x).join('');
+                            return { hex: hex.toUpperCase(), alpha: 1 };
                         }
 
                         const bgData = parseColor(style.backgroundColor);
@@ -92,23 +109,33 @@ class Harvester {
                         const transform = style.transform;
                         if (transform && transform !== 'none') {
                             const values = transform.split('(')[1].split(')')[0].split(',');
-                            const a = values[0];
-                            const b = values[1];
+                            const a = values[0] || '1';
+                            const b = values[1] || '0';
                             rotation = Math.round(Math.atan2(b, a) * (180 / Math.PI));
                         }
                         // 如果有顯式屬性則優先 (Data-driven)
                         const attrRotation = el.getAttribute('data-rotation');
                         if (attrRotation) rotation = parseFloat(attrRotation);
 
+                        // 使用 getBoundingClientRect 獲取相對於視窗的座標，並扣除畫布偏移 (精確對位修復)
+                        const rect = el.getBoundingClientRect();
+                        const canvasRect = el.closest('.slide-canvas').getBoundingClientRect();
+                        
+                        const w = rect.width;
+                        const h = rect.height;
+                        const x = rect.left - canvasRect.left;
+                        const y = rect.top - canvasRect.top;
+
                         const data = {
                             id,
-                            type: el.tagName.toLowerCase() === 'img' ? 'image' : (el.innerText ? 'text' : 'shape'),
-                            x: r.left - c.left,
-                            y: r.top - c.top,
-                            w: r.width,
-                            h: r.height,
-                            relX: ((r.left - c.left) / 1920) * 100,
-                            relY: ((r.top - c.top) / 1080) * 100,
+                            type: el.getAttribute('data-type') || (el.tagName.toLowerCase() === 'img' ? 'image' : (el.innerText ? 'text' : 'shape')),
+                            valColor: el.getAttribute('data-val-color'),
+                            x: x,
+                            y: y,
+                            w: w,
+                            h: h,
+                            relX: (x / 1920) * 100,
+                            relY: (y / 1080) * 100,
                             layer: parseInt(el.getAttribute('data-layer') || style.zIndex || '1'),
                             export: exportType,
                             backgroundColor: bgData.hex,
@@ -131,11 +158,11 @@ class Harvester {
                             data.bold = style.fontWeight === 'bold' || parseInt(style.fontWeight) >= 700;
                         }
 
-                        // 如果需要點陣化，回傳 Base64
+                        // 如果需要點陣化，使用精確寬高
                         if (exportType === 'image') {
                             try {
                                 data.imageData = await domtoimage.toPng(el, {
-                                    width: r.width * 2, height: r.height * 2,
+                                    width: w * 2, height: h * 2,
                                     style: { transform: 'none', margin: '0' }
                                 });
                             } catch (e) { data.error = e.message; }

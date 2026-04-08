@@ -1,205 +1,259 @@
-const PptxGenJS = require("pptxgenjs");
 const fs = require('fs');
 const path = require('path');
-const CONST = require('./core/constants');
-const Renderer = require('./core/renderer');
-const Harvester = require('./core/harvester');
+const http = require('http');
+const PptxGenJS = require('pptxgenjs');
+const { chromium } = require('playwright');
 
 /**
- * PPT-MASTER V11.7: 物理對位與透明度修復引擎 (V11.7 Transparency & Physical Alignment)
+ * PPT-MASTER Engine V15.3 (Digital Twin Edition)
+ * 核心思維：100% 信任瀏覽器 Computed Style，自動映射 OOXML 屬性。
  */
+class Engine {
+  constructor(projectPath) {
+    this.projectPath = projectPath;
+    this.pptx = new PptxGenJS();
+    this.PORT = 3192;
+    
+    this.LAYOUT_NAME = 'MASTER_DNA_192';
+    this.pptx.defineLayout({ name: this.LAYOUT_NAME, width: 10, height: 5.625 });
+    this.pptx.layout = this.LAYOUT_NAME;
+    this.PX_TO_INCH = 10 / 1920; 
+  }
 
-const projectPath = process.argv[2];
-const isApprove = process.argv.includes('--approve') || process.argv.includes('-a');
+  toInches(px) {
+    return parseFloat(px || 0) * this.PX_TO_INCH;
+  }
 
-if (!projectPath) {
-    console.error("❌ [FATAL] 未指定專案目錄！用法: node engine.js <PROJECT_PATH> [--approve]");
-    process.exit(1);
-}
+  /**
+   * 精準色彩解析：支援 RGBA 並保留實體透明度
+   */
+  parseColor(colorStr) {
+    if (!colorStr || colorStr === 'rgba(0, 0, 0, 0)' || colorStr === 'transparent' || colorStr === 'none') {
+        return { hex: 'FFFFFF', transparency: 100, isTransparent: true };
+    }
+    
+    // 處理 rgba(r, g, b, a)
+    const rgbaMatch = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    if (rgbaMatch) {
+        const r = parseInt(rgbaMatch[1]).toString(16).padStart(2, '0');
+        const g = parseInt(rgbaMatch[2]).toString(16).padStart(2, '0');
+        const b = parseInt(rgbaMatch[3]).toString(16).padStart(2, '0');
+        const a = rgbaMatch[4] !== undefined ? parseFloat(rgbaMatch[4]) : 1;
+        return { 
+            hex: (r + g + b).toUpperCase(), 
+            transparency: Math.round((1 - a) * 100),
+            isTransparent: a === 0
+        };
+    }
 
-const normProjectPath = path.resolve(projectPath);
-const projectName = path.basename(normProjectPath);
-const outputDir = path.join(normProjectPath, 'outputs');
-const assetsDir = path.join(normProjectPath, 'assets');
-const slidesDir = path.join(normProjectPath, 'slides');
-const themeJson = path.join(normProjectPath, 'THEME.json');
+    // 處理 #hex
+    let hex = colorStr.replace('#', '').toUpperCase();
+    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+    return { hex: hex.length === 6 ? hex : 'FFFFFF', transparency: 0, isTransparent: false };
+  }
 
-// 確保目錄
-[outputDir, assetsDir, slidesDir].forEach(dir => {
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-});
+  /**
+   * 解析 Shadow 字串並轉化為 PPT Glow/Shadow
+   */
+  parseShadow(shadowStr) {
+    if (!shadowStr || shadowStr === 'none') return null;
+    // 範例: "rgba(127, 0, 255, 0.3) 0px 0px 10px 0px"
+    const colorMatch = shadowStr.match(/rgba?\(.+?\)/);
+    const nums = shadowStr.replace(/rgba?\(.+?\)/, '').trim().split(/\s+/).map(s => parseInt(s));
+    
+    if (colorMatch && nums.length >= 3) {
+        const colorInfo = this.parseColor(colorMatch[0]);
+        const blur = nums[2]; 
+        return {
+            size: Math.max(2, blur),
+            color: colorInfo.hex,
+            opacity: 1 - (colorInfo.transparency / 100)
+        };
+    }
+    return null;
+  }
 
-// 載入主題
-let theme = { 
-    bg: CONST.DEFAULTS.BG_COLOR, 
-    primary: CONST.DEFAULTS.COLOR, 
-    accent: 'FF4081' 
-};
+  async startServer() {
+    const server = http.createServer((req, res) => {
+        let urlPath = req.url.split('?')[0];
+        let filePath = path.join(this.projectPath, urlPath === '/' ? 'tmp_harvest.html' : urlPath);
+        
+        if (urlPath.includes('/lib/')) {
+            filePath = path.join(__dirname, urlPath);
+        }
 
-if (fs.existsSync(themeJson)) {
-    try { theme = { ...theme, ...JSON.parse(fs.readFileSync(themeJson, 'utf8')) }; } catch (e) {}
+        if (fs.existsSync(filePath) && fs.lstatSync(filePath).isFile()) {
+            const ext = path.extname(filePath);
+            const contentType = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[ext] || 'text/plain';
+            res.writeHead(200, { 'Content-Type': contentType });
+            fs.createReadStream(filePath).pipe(res);
+        } else {
+            res.writeHead(404); res.end();
+        }
+    });
+
+    return new Promise((resolve) => {
+        server.listen(this.PORT, '127.0.0.1', () => resolve(server));
+    });
+  }
+
+  async harvest(dataList) {
+    console.log(`📡 [ENGINE V15.3] 啟動 Digital Twin 自動映射收割...`);
+    
+    const templatePath = path.join(__dirname, 'lib', 'canvas.template.html');
+    let html = fs.readFileSync(templatePath, 'utf-8');
+    html = html.replace('{{SLIDE_DATA}}', JSON.stringify(dataList));
+    html = html.replace('{{TITLE}}', 'V15.3 Digital Twin');
+    html = html.replace('{{CUSTOM_STYLES}}', '');
+    
+    const tempHtmlPath = path.join(this.projectPath, 'tmp_harvest.html');
+    fs.writeFileSync(tempHtmlPath, html);
+
+    const server = await this.startServer();
+    const browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+
+    await page.goto(`http://127.0.0.1:${this.PORT}/?harvest=true`);
+    await page.waitForLoadState('networkidle');
+
+    const harvestedSlides = [];
+
+    for (let i = 0; i < dataList.slides.length; i++) {
+        await page.evaluate((idx) => window.setSlide(idx), i);
+        await page.waitForTimeout(1500); // 確保複雜濾鏡穩定
+
+        const items = await page.evaluate(() => {
+            return Array.from(document.querySelectorAll('.slide-wrapper.active .layer-item')).map(el => {
+                const rect = el.getBoundingClientRect();
+                const style = window.getComputedStyle(el);
+                
+                // 自動捕捉全量屬性
+                return {
+                    id: el.id,
+                    type: el.getAttribute('data-type'),
+                    content: el.innerText || '',
+                    x: rect.left, y: rect.top, w: rect.width, h: rect.height,
+                    color: style.color,
+                    backgroundColor: style.backgroundColor,
+                    fontSize: parseFloat(style.fontSize),
+                    fontFace: style.fontFamily.split(',')[0].replace(/['"]/g, ''),
+                    fontWeight: style.fontWeight,
+                    textAlign: style.textAlign,
+                    opacity: parseFloat(style.opacity || 1),
+                    backdropFilter: style.backdropFilter || style.WebkitBackdropFilter || '',
+                    filter: style.filter || '',
+                    boxShadow: style.boxShadow || '',
+                    borderColor: style.borderColor,
+                    borderWidth: parseFloat(style.borderWidth),
+                    borderRadius: style.borderRadius
+                };
+            });
+        });
+
+        // 審計：輸出關鍵 ID 的實體顏色
+        items.forEach(it => {
+            if (it.id.includes('rect-04commander') || it.id.includes('rect-01cover')) {
+                console.log(`🔍 [AUDIT] ID: ${it.id} | BG: ${it.backgroundColor} | Shadow: ${it.boxShadow.substring(0, 30)}...`);
+            }
+        });
+
+        harvestedSlides.push({ name: dataList.slides[i].name, theme: dataList.slides[i].theme, items });
+    }
+
+    await browser.close();
+    server.close();
+    if (fs.existsSync(tempHtmlPath)) fs.unlinkSync(tempHtmlPath);
+    return harvestedSlides;
+  }
+
+  async compile(slides) {
+    console.log(`🚀 [PPT-MASTER V15.3] 開始 1:1 物理映射編譯...`);
+    
+    for (const slideData of slides) {
+      const slide = this.pptx.addSlide();
+      const bgInfo = this.parseColor(slideData.theme.bg);
+      slide.background = { color: bgInfo.hex };
+
+      // 物理網格 (與網頁背景對焦)
+      for (let x = 0; x <= 1920; x += 32) {
+          slide.addShape(this.pptx.ShapeType.line, { x: this.toInches(x), y: 0, w: 0, h: 5.625, line: { color: '1A0033', width: 0.1, transparency: 85 }});
+      }
+      for (let y = 0; y <= 1080; y += 32) {
+          slide.addShape(this.pptx.ShapeType.line, { x: 0, y: this.toInches(y), w: 10, h: 0, line: { color: '1A0033', width: 0.1, transparency: 85 }});
+      }
+
+      for (const item of slideData.items) {
+        const bgInfo = this.parseColor(item.backgroundColor);
+        const textInfo = this.parseColor(item.color);
+        const borderInfo = this.parseColor(item.borderColor);
+        
+        const opts = {
+          x: this.toInches(item.x), y: this.toInches(item.y), w: this.toInches(item.w), h: this.toInches(item.h),
+          fill: bgInfo.isTransparent ? null : { color: bgInfo.hex, transparency: Math.max(bgInfo.transparency, (1 - item.opacity) * 100) }
+        };
+
+        // 1. 自動模糊規約 (Filter & BackdropFilter Mapping)
+        const blurMatch = (item.backdropFilter + item.filter).match(/blur\((\d+)px\)/);
+        if (blurMatch) {
+            opts.softEdge = parseInt(blurMatch[1]) * 1.2; 
+        }
+
+        // 2. 自動陰影規約 (Shadow to Glow)
+        const glowData = this.parseShadow(item.boxShadow);
+        if (glowData) {
+            opts.glow = glowData;
+        }
+
+        // 3. 邊框與圓角
+        if (item.borderWidth > 0) {
+            opts.line = { color: borderInfo.hex, width: item.borderWidth * 0.5, transparency: borderInfo.transparency };
+        }
+        if (item.borderRadius && parseInt(item.borderRadius) > 0) {
+            opts.rectRadius = parseInt(item.borderRadius) / 10;
+        }
+
+        if (item.type === 'text') {
+            opts.fontSize = item.fontSize * 0.375;
+            opts.color = textInfo.hex;
+            opts.fontFace = item.fontFace;
+            opts.align = item.textAlign;
+            opts.bold = parseInt(item.fontWeight) > 400;
+            slide.addText(item.content, opts);
+        } else {
+            slide.addShape(this.pptx.ShapeType.rect, opts);
+        }
+      }
+    }
+
+    const outputPath = path.join(this.projectPath, 'outputs', 'ppt-master_V15_3_TWIN.pptx');
+    if (!fs.existsSync(path.dirname(outputPath))) fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    await this.pptx.writeFile({ fileName: outputPath });
+    console.log(`✅ [COMPLETE] V15.3 自動映射成功: ${outputPath}`);
+    return outputPath;
+  }
 }
 
 async function run() {
-    console.log(`\n🚀 [PPT-MASTER V11.7] 啟動透明度與物理對位管線 (${projectName})...`);
+    const currentDir = __dirname;
+    const projectRoot = path.resolve(currentDir, '../../..');
+    const targetPath = fs.existsSync(path.join(projectRoot, 'ppt-master')) ? path.join(projectRoot, 'ppt-master') : currentDir;
     
-    if (!fs.existsSync(slidesDir)) {
-        console.error(`❌ [FATAL] 找不到投影片目錄: ${slidesDir}`);
-        process.exit(1);
-    }
-
+    const engine = new Engine(targetPath);
+    const Renderer = require('./core/renderer');
+    const slidesDir = path.join(targetPath, 'slides');
     const slideFiles = fs.readdirSync(slidesDir).filter(f => f.endsWith('.js')).sort();
-    console.log(`>>> 掃描到 ${slideFiles.length} 頁投影片器官...`);
-
-    const slidesData = [];
-    let combinedStyles = "";
-
-    for (let i = 0; i < slideFiles.length; i++) {
-        const file = slideFiles[i];
-        const slidePath = path.resolve(slidesDir, file);
-        delete require.cache[require.resolve(slidePath)];
-        
-        try {
-            const slideModule = require(slidePath);
-            const renderer = new Renderer(theme, { 
-                name: file.replace('.js', ''),
-                index: i
-            });
-            
-            if (slideModule.elements && Array.isArray(slideModule.elements)) {
-                renderer.renderElements(slideModule.elements);
-            } else if (typeof slideModule.fillSlide === 'function') {
-                await slideModule.fillSlide(renderer);
-            } else {
-                throw new Error("找不到有效的 elements 或 fillSlide 函數");
-            }
-
-            const sortedBuffer = renderer.getSortedBuffer();
-            slidesData.push({
-                name: file.replace('.js', ''),
-                theme: theme,
-                buffer: sortedBuffer
-            });
-            
-            if (renderer.styles && renderer.styles.length > 0) {
-                combinedStyles += renderer.styles.join('\n') + "\n";
-            }
-            console.log(`[OK] 器官 ${i + 1} 加載成功: ${file}`);
-        } catch (err) {
-            console.error(`\n❌ [FATAL] 器官 ${i + 1} (${file}) 加載失敗！`);
-            console.error(`原因: ${err.stack || err.message}`);
-            process.exit(1); // 拒絕隱形缺失，強行中斷
-        }
+    
+    const rawDataList = { slides: [] };
+    for (const file of slideFiles) {
+        const slideModule = require(path.join(slidesDir, file));
+        const renderer = new Renderer({}, { name: file });
+        if (slideModule.fillSlide) slideModule.fillSlide(renderer);
+        rawDataList.slides.push({ name: file, theme: { bg: renderer.theme.bg }, buffer: renderer.getSortedBuffer() });
     }
 
-    const templatePath = path.join(__dirname, 'lib', 'canvas.template.html');
-    let template = fs.readFileSync(templatePath, 'utf8');
-    const finalHtml = template
-        .replace('{{TITLE}}', projectName)
-        .replace('{{CUSTOM_STYLES}}', combinedStyles)
-        .replace('{{SLIDE_DATA}}', JSON.stringify({ title: projectName, slides: slidesData }));
-
-    const previewPath = path.join(outputDir, `${projectName}_Preview.html`);
-    fs.writeFileSync(previewPath, finalHtml, 'utf8');
-    console.log(`\n✅ [STAGE 1] 物理預覽生成完成: ${previewPath}`);
-
-    if (isApprove) {
-        console.log(`\n💎 [STAGE 2] 批准執行，啟動收割機與物理座標對位...`);
-        const harvester = new Harvester();
-        try {
-            const blueprint = await harvester.harvest(previewPath, outputDir);
-            
-            // 產出客觀映射報告
-            const reportPath = path.join(outputDir, 'mapping_report.json');
-            fs.writeFileSync(reportPath, JSON.stringify(blueprint, null, 2), 'utf8');
-            console.log(`📊 [REPORT] 映射報告已產出: ${reportPath}`);
-
-            await compilePPTX(blueprint);
-        } catch (err) {
-            console.error(`[FATAL] 物理化過程出錯:`, err);
-        }
-    } else {
-        console.log(`\n💡 [INFO] 提示：請檢查預覽檔案。確認無誤後，使用 --approve 執行。`);
-    }
+    const truthSlides = await engine.harvest(rawDataList);
+    await engine.compile(truthSlides);
 }
 
-async function compilePPTX(blueprint) {
-    const pres = new PptxGenJS();
-    pres.layout = 'LAYOUT_16x9'; 
-    const DPI = 192; // 客觀常量
-
-    function toHex(col) {
-        if (!col) return "000000";
-        let hex = col.toString().replace('#', '');
-        // 修正：如果已經是 Hex 則直接 return
-        if (hex.length === 6 || hex.length === 3) {
-             if (hex.length === 3) hex = hex.split('').map(x => x+x).join('');
-             return hex.toUpperCase();
-        }
-        // 回退處理 RGB
-        if (hex.startsWith('rgb')) {
-            const parts = hex.match(/\d+/g);
-            if (parts && parts.length >= 3) {
-                return parts.slice(0,3).map(x => parseInt(x).toString(16).padStart(2, '0')).join('').toUpperCase();
-            }
-        }
-        return hex.toUpperCase();
-    }
-
-    blueprint.forEach((slideData, idx) => {
-        const slide = pres.addSlide();
-        slide.background = { color: toHex(theme.bg) };
-        
-        console.log(`\n--- Slide ${idx + 1} 物理換算日誌 ---`);
-        
-        slideData.items.forEach(item => {
-            const x = item.x / DPI;
-            const y = item.y / DPI;
-            const w = item.w / DPI;
-            const h = item.h / DPI;
-
-            // 計算透明度 (PptxGenJS 使用 transparency: 0-100, 100 為全透明)
-            const transparency = item.alpha !== undefined ? Math.round((1 - item.alpha) * 100) : 0;
-
-            if (item.export === 'image' || item.type === 'image') {
-                if (item.path && fs.existsSync(item.path)) {
-                    slide.addImage({ 
-                        path: item.path, x, y, w, h,
-                        rotate: item.rotation || 0
-                    });
-                }
-            } else if (item.type === 'text') {
-                // V11.7: 為文字方塊提供物理緩衝 (+10px 寬度, +5px 高度)
-                const bufferedW = (item.w + 10) / DPI;
-                const bufferedH = (item.h + 5) / DPI;
-
-                slide.addText(item.content, {
-                    x, y, w: bufferedW, h: bufferedH,
-                    fontSize: item.fontSize || 12,
-                    color: toHex(item.color),
-                    fontFace: item.fontFace || 'Microsoft JhengHei',
-                    align: item.align || 'left',
-                    bold: item.bold || false,
-                    valign: 'top', 
-                    margin: 0,
-                    wrap: true,
-                    rotate: item.rotation || 0,
-                    transparency: item.alpha !== undefined ? Math.round((1 - item.alpha) * 100) : 0
-                });
-            } else if (item.type === 'shape') {
-                const fillColor = toHex(item.backgroundColor || theme.primary);
-                slide.addShape(pres.ShapeType.rect, {
-                    x, y, w, h,
-                    fill: { color: fillColor, transparency },
-                    rotate: item.rotation || 0
-                });
-            }
-        });
-    });
-
-    const finalPath = path.join(outputDir, `${projectName}_V11_7_Physical.pptx`);
-    await pres.writeFile({ fileName: finalPath });
-    console.log(`\n🎉 [SUCCESS] V11.7 物理對位簡報生成完畢: ${finalPath}`);
-}
-
-run();
+if (require.main === module) run().catch(console.error);
+module.exports = Engine;

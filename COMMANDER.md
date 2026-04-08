@@ -13,7 +13,44 @@
 
 ---
 
-## 指揮官工作流 (V9.3 Two-Stage Pipeline)
+## PPT Master Commander (指揮家 V13.7 LTS)
+
+## 任務指令：物理真相 (Physical Truth)
+
+職責：指揮 AI 集群進行 1:1 的簡報開發，消除「網頁預覽」與「實體 PPTX」之間的任何肉眼可見偏差。
+
+---
+
+## 階段 01：物理 DNA 定義 (DNA Setup) 🧬
+- **目標**：確立 192 DPI 物理規範。
+- **產出**：`core/constants.js` (1920x1080 -> 10" x 5.625")。
+
+## 階段 02：文本與敘事收割 (Harvesting) 📝
+- **目標**：產出具備「標題感」的內容。
+- **產出**：`presentation_content.md` (敘事三段式)。
+
+## 階段 03：器官開發 (Organ Implementation) 🛠️
+- **目標**：開發 `slides/*.js` 原子組件。
+- **規範**：
+    - 嚴格對齊 8pt 網格。
+    - 使用 `Renderer` 進行 `isComplex` 偵測。
+    - 文字層級必須 >= 50。
+
+## 階段 04：物理收割與編譯 (Compile) 🚀
+- **目標**：透過 `engine.js` 進行 1:1 座標映射輸出。
+- **路徑**：輸出至 `outputs/` 目錄。
+
+---
+
+## 失敗判定標準 (Critical Failure List)
+1. **座標偏移**：網頁預覽位置與 PPTX 位置偏差超過 1px。
+2. **文字遮擋**：文字被裝飾元素覆蓋。
+3. **對比度失敗**：文字顏色與背景對比度 < 4.5:1。
+4. **解析度縮水**：投影片尺寸非 10" x 5.625" (16:9)。
+
+---
+
+## 指揮官工作流 (V13.7 Two-Stage Pipeline)
 
 ### 階段 1：沙盒開發與預覽 (Sandbox Preview)
 1.  **資料對齊**：彙整資訊至 `presentation_content.md` 單一事實來源 (SSOT)。
