@@ -1,5 +1,3 @@
-Error: Too many arguments. If you need to pass more than 1 argument to the function wrap them in an object.
-    at assertMaxArguments (d:\project\ppt\.agents\skills\ppt-master\node_modules\playwright-core\lib\client\jsHandle.js:97:11)
-    at Page.evaluate (d:\project\ppt\.agents\skills\ppt-master\node_modules\playwright-core\lib\client\page.js:399:44)
-    at Engine.harvest (d:\project\ppt\.agents\skills\ppt-master\engine.js:145:42)
-    at async run (d:\project\ppt\.agents\skills\ppt-master\engine.js:314:25)
+Error: EBUSY: resource busy or locked, open 'D:\project\ppt\ppt-master\outputs\ppt-master_V17_0_OOXML_FINAL.pptx'
+    at async open (node:internal/fs/promises:637:25)
+    at async writeFile (node:internal/fs/promises:1239:14)

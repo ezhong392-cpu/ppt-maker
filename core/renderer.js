@@ -118,13 +118,12 @@ class Renderer {
             animation: opts.animation || null,
             alpha,
             rotation,
-            // 治本：只有 PPT 無法 native 實現的效果才標記為 Complex
+            // [V17.1] 修憲後邏輯：單純的 filter: blur 不再視為複雜元件
             isComplex: (style && (
-                style.includes('filter') || 
                 style.includes('mix-blend-mode') ||
-                style.includes('linear-gradient') ||
                 style.includes('mask-image')
             )) || false,
+
             options: {
                 ...opts,
                 x: opts.x || 0,
@@ -171,13 +170,11 @@ class Renderer {
             animation: opts.animation || null,
             alpha,
             rotation,
+            // [V17.1] 修憲後路徑：文字若僅有 blur 仍視為向量
             isComplex: (style && (
-                (style.includes('text-stroke') && !style.includes('text-stroke: none')) || 
-                (style.includes('text-shadow') && !style.includes('text-shadow: none')) || 
-                (style.includes('filter') && !style.includes('filter: none')) || 
-                style.includes('mix-blend-mode') ||
-                style.includes('linear-gradient')
+                style.includes('mix-blend-mode')
             )) || false,
+
             options: {
                 ...opts,
                 x: opts.x || 0,
@@ -225,10 +222,9 @@ class Renderer {
             alpha,
             rotation,
             isComplex: (style && (
-                style.includes('filter') || 
-                style.includes('mix-blend-mode') ||
-                style.includes('linear-gradient')
+                style.includes('mix-blend-mode')
             )) || false,
+
             options: {
                 ...opts,
                 x: opts.x || 0,
