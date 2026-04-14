@@ -97,12 +97,12 @@
     .is-harvest-mode .sidebar-right, 
     .is-harvest-mode .topbar { display: none !important; }
     
-    .is-harvest-mode body { background: #000; overflow: hidden; }
+    .is-harvest-mode body { background: transparent; overflow: hidden; }
     .is-harvest-mode .main, 
     .is-harvest-mode #workspace { 
         position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
         display: block !important; overflow: visible !important;
-        padding: 0 !important; margin: 0 !important; background: #000; 
+        padding: 0 !important; margin: 0 !important; background: transparent; 
     }
     .is-harvest-mode .slide-wrapper { 
       position: absolute !important; top: 0; left: 0;
@@ -116,11 +116,59 @@
     .is-harvest-mode .canvas-container { transform: none !important; margin: 0 !important; border-radius: 0; box-shadow: none; }
 
     /* [V16.7] Purity Mode: White-Base Background Isolation */
-    .is-purity-mode .slide-canvas { background: #FFFFFF !important; transition: none !important; }
+    .is-purity-mode .slide-canvas { background: #FFFFFF; transition: none !important; }
     .is-purity-mode .slide-canvas * { transition: none !important; }
 
     .list-item.highlighted { background: rgba(127, 0, 255, 0.2); border-color: var(--primary); }
+
+    .text-box {
+        position: absolute;
+        background: rgba(255, 255, 255, 0.0);
+        border: 1px dashed rgba(255, 255, 255, 0.1);
+        color: white;
+        padding: 4px;
+        box-sizing: border-box;
+        word-break: break-word;
+        overflow: hidden;
+        line-height: 1.25;
+        display: flex;
+        align-items: flex-start;
+        pointer-events: none;
+    }
+
+    /* --- [V2.1.8] New Aesthetic Library --- */
+    
+    .canvas-complex {
+        transition: none !important; /* 防止截圖時產生殘影 */
+    }
+
+    /* 有機流體形狀 (Blobs) */
+    .canvas-blob {
+        background: var(--primary);
+        filter: blur(0px);
+        transform-origin: center;
+    }
+
+    /* 網格漸變預設 (Mesh Gradients) */
+    .mesh-gradient-1 {
+        background: 
+            radial-gradient(at 0% 0%, #1A73E8 0, transparent 50%),
+            radial-gradient(at 50% 0%, #00FF41 0, transparent 50%),
+            radial-gradient(at 100% 0%, #FF1744 0, transparent 50%);
+        filter: blur(60px);
+        opacity: 0.4;
+    }
+
+    /* 玻璃擬態 (Glassmorphism) */
+    .glass-morphism {
+        background: rgba(255, 255, 255, 0.05);
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+    }
   </style>
+
 </head>
 <body>
   <div class="sidebar-left">
@@ -136,8 +184,10 @@
       <div class="topbar-controls">
          <div class="zoom-tag" id="btn-1to1" onclick="toggle1to1()">1:1 MODE</div>
          <div class="zoom-tag">ZOOM: <span id="zoom-text">AUTO</span></div>
+         <button onclick="lockState()" class="zoom-tag" style="background:var(--accent); color:#000; border:none; margin-right: 10px;">LOCK SNAPSHOT</button>
          <button onclick="confirmCompile()" class="zoom-tag" style="background:var(--primary); color:#000; border:none;">COMPILE</button>
       </div>
+
     </div>
     <div id="workspace">
        <div id="hl-frame" class="hl-frame">
@@ -289,16 +339,24 @@
     function autoScale() {
       if (isHarvestMode || document.body.classList.contains('is-1to1-mode')) {
         document.getElementById('zoom-text').innerText = '100% (PHYSICAL)';
+        document.querySelectorAll('.canvas-container').forEach(el => el.style.transform = 'none');
         return;
       }
       const workspace = document.getElementById('workspace');
       if(!workspace) return;
-      const finalScale = Math.min(workspace.clientWidth / 1920, workspace.clientHeight / 1080) * 0.95;
+      
+      const pad = 40;
+      const availableW = workspace.clientWidth - pad;
+      const availableH = workspace.clientHeight - pad;
+      const finalScale = Math.min(availableW / 1920, availableH / 1080) * 0.98;
+      
       document.querySelectorAll('.canvas-container').forEach(el => {
         el.style.transform = `scale(${finalScale})`;
+        el.style.transformOrigin = 'center center';
       });
       document.getElementById('zoom-text').innerText = Math.round(finalScale * 100) + '%';
     }
+
 
     function toggle1to1() {
         const isEnabled = document.body.classList.toggle('is-1to1-mode');
@@ -400,7 +458,74 @@
       }
     }
 
+    /**
+     * V2.1.10 物理座標歸一化 (Normalization)
+     * 解決縮放模式下產生的座標偏移問題
+     */
+    async function lockState() {
+        const slide = DATA.slides[activeIdx];
+        const canvas = document.querySelector('.slide-wrapper.active .slide-canvas');
+        const container = document.querySelector('.slide-wrapper.active .canvas-container');
+        if (!canvas || !container) return;
+
+        // 取得當前 CSS 縮放倍率
+        const scaleStr = window.getComputedStyle(container).transform;
+        let currentScale = 1;
+        if(scaleStr && scaleStr !== 'none') {
+            currentScale = parseFloat(scaleStr.split(',')[0].replace('matrix(', ''));
+        }
+
+        console.log(`🔒 [UI] 正在進行物理對位校準 (Scale: ${currentScale})...`);
+        const canvasRect = canvas.getBoundingClientRect();
+        const elements = Array.from(canvas.getElementsByTagName('*'));
+        
+        const payload = [];
+        elements.forEach(el => {
+            const rect = el.getBoundingClientRect();
+            const style = window.getComputedStyle(el);
+            
+            // 關鍵修正：將座標除以當前縮放倍率，還原回 1:1 物理像素
+            payload.push({
+                id: el.id,
+                tagName: el.tagName,
+                x: (rect.left - canvasRect.left) / currentScale,
+                y: (rect.top - canvasRect.top) / currentScale,
+                w: rect.width / currentScale,
+                h: rect.height / currentScale,
+                fontSize: parseFloat(style.fontSize) / currentScale,
+                color: style.color,
+                backgroundColor: style.backgroundColor,
+                textAlign: style.textAlign,
+                text: el.innerText.trim(),
+                isRenderable: rect.width >= 0.5 && rect.height >= 0.5
+            });
+        });
+
+        const lockBtn = document.querySelector('button[onclick="lockState()"]');
+        try {
+            const res = await fetch('/api/lock', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ slideName: slide.name, items: payload })
+            });
+            const result = await res.json();
+            if (result.status === 'success') {
+                if (lockBtn) {
+                    lockBtn.innerText = 'LOCKED ✅';
+                    lockBtn.style.background = '#00FF41';
+                    lockBtn.style.color = '#000';
+                }
+                console.log(`✅ Slide "${slide.name}" 鎖定成功。`);
+            }
+        } catch (err) {
+            console.error('❌ [StateLock] 失敗:', err);
+            alert('鎖定失敗，請檢查控制台。');
+        }
+    }
+
+
     window.onload = init;
+
   </script>
 </body>
 </html>

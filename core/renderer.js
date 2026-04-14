@@ -1,6 +1,9 @@
-const fs = require('fs');
 const path = require('path');
 const CONST = require('./constants');
+const BlueprintManager = require('./BlueprintManager');
+const DesignWisdom = require('./DesignWisdom');
+const Capacitor = require('./OOXML_Capacitor');
+
 
 /**
  * PPT-MASTER Core Renderer (Cells)
@@ -20,13 +23,15 @@ class Renderer {
         this.styles = [];
         this._idCounter = 0; 
         
-        // V12.0 Typography Scale (8pt Grid Based)
+        // V2.1.9 Typography Scale (Projection Optimized)
         this.FONT = {
-            HERO: 80,    // 大張力標題
-            SUB: 32,     // 副標題
-            BODY: 24,    // 內文
-            DETAIL: 16   // 註解/細節
+            HERO: 100,   // 大張力標題 (原 80)
+            SUB: 48,     // 副標題 (原 32)
+            BODY: 32,    // 內文 (原 24)
+            DETAIL: 24   // 註解/細節 (原 16)
         };
+        this.minFontSize = 20; // 投影守衛：低於此大小在遠處將難以閱讀
+
         
         // 8pt Grid Helper: 將座標單位 (Unit) 轉換為物理像素 (Pixel)
         this.grid = (val) => Math.max(0, val * 8);
@@ -36,7 +41,48 @@ class Renderer {
     }
 
     /**
+     * V2.1: 藍圖驅動渲染 (Blueprint-Driven Layout)
+     * @param {Object} content { title: string, subtitle: string, items: string[] }
+     */
+    useBlueprint(content) {
+        const textCount = (content.title ? 1 : 0) + (content.subtitle ? 1 : 0) + (content.items ? content.items.length : 0);
+        const picCount = 0; // 目前圖片佔位符邏輯由智慧引擎判斷
+
+        console.log(`🎨 [Renderer] 正在為內容 (T:${textCount}) 匹配最佳藍圖...`);
+        let blueprint = BlueprintManager.query(textCount, picCount);
+
+        if (!blueprint) {
+            console.warn(`⚠️ [Renderer] 找不到合適藍圖，將採預設佈局。`);
+            return;
+        }
+
+        // 若內容比藍圖多，執行動態擴充
+        blueprint = BlueprintManager.replicate(blueprint, textCount);
+
+        // 使用 DesignWisdom 進行語義對位
+        const mappedItems = DesignWisdom.mapContent(blueprint, content);
+
+        console.log(`✅ [Renderer] 成功選用藍圖: ${blueprint.id}`);
+
+        // 批量渲染物件
+        mappedItems.forEach(item => {
+            this.text({
+                id: item.id,
+                content: item.text,
+                x: item.x,
+                y: item.y,
+                w: item.w,
+                h: item.h,
+                fontSize: item.fontSize,
+                align: 'left', // 暫定，未來可從藍圖獲取
+                layer: CONST.LAYERS.CONTENT
+            });
+        });
+    }
+
+    /**
      * 生成唯一 ID
+
      */
     generateId(type) {
         this._idCounter++;
@@ -118,11 +164,8 @@ class Renderer {
             animation: opts.animation || null,
             alpha,
             rotation,
-            // [V17.1] 修憲後邏輯：單純的 filter: blur 不再視為複雜元件
-            isComplex: (style && (
-                style.includes('mix-blend-mode') ||
-                style.includes('mask-image')
-            )) || false,
+            // [V2.1.25] 動態映射判定：交由 Capacitor 決定是否需要描圖
+            isComplex: Capacitor.isTooComplex(style, 'rect'),
 
             options: {
                 ...opts,
@@ -170,10 +213,8 @@ class Renderer {
             animation: opts.animation || null,
             alpha,
             rotation,
-            // [V17.1] 修憲後路徑：文字若僅有 blur 仍視為向量
-            isComplex: (style && (
-                style.includes('mix-blend-mode')
-            )) || false,
+            // [V2.1.25] 文字映射判定
+            isComplex: Capacitor.isTooComplex(style, 'text'),
 
             options: {
                 ...opts,
@@ -183,7 +224,8 @@ class Renderer {
                 h: opts.h || (opts.fontSize ? opts.fontSize * 1.5 : 50), 
                 alpha,
                 rotation,
-                fontSize: opts.fontSize || this.FONT.BODY,
+                fontSize: Math.max(opts.fontSize || this.FONT.BODY, this.minFontSize),
+
                 color: (() => {
                     const target = this.getHexColor(opts.color || this.theme.primary);
                     const bg = this.getHexColor(this.theme.bg);
@@ -221,9 +263,8 @@ class Renderer {
             animation: opts.animation || null,
             alpha,
             rotation,
-            isComplex: (style && (
-                style.includes('mix-blend-mode')
-            )) || false,
+            // [V2.1.25] 圓形映射判定
+            isComplex: Capacitor.isTooComplex(style, 'circle'),
 
             options: {
                 ...opts,
@@ -242,6 +283,59 @@ class Renderer {
             }
         });
     }
+
+    /**
+     * V2.1.8: 複雜美學裝飾 (Complex Aesthetics)
+     * 支援：網格漸變、毛玻璃、流體背景
+     */
+    complexDecor(opts) {
+        const id = opts.id || this.generateId('complex');
+        const style = opts.style || '';
+        const alpha = (opts.alpha !== undefined) ? opts.alpha : 1;
+        
+        this.buffer.push({
+            id,
+            type: 'shape',
+            shapeType: 'rect',
+            layer: (opts.layer !== undefined) ? opts.layer : 0, // 預設層為背景層
+            alpha,
+            // [V2.1.40] 大腦進化判定偵測
+            isComplex: (() => {
+                const res = Capacitor.isTooComplex(style, 'rect');
+                if (id && id.includes('04technologyjs-2')) console.log(`🔍 [BRAIN DEBUG] Item ${id} Capacitor result: ${res}`);
+                return res;
+            })(),
+            options: {
+                ...opts,
+                x: opts.x || 0,
+                y: opts.y || 0,
+                w: opts.w || 1920,
+                h: opts.h || 1080,
+                fill: opts.fill ? { ...opts.fill, color: this.getHexColor(opts.fill.color) } : null,
+                class: `canvas-complex ${opts.class || ''}`,
+                style: `${style}; opacity: ${alpha};`,
+                dataType: 'shape',
+                'data-complex': 'true', // 引導引擎執行截圖收割
+                exportType: 'image'
+            }
+        });
+    }
+
+    /**
+     * V2.1.8: 有機流體塊 (Organic Blobs)
+     */
+    blob(opts) {
+        // 預設一組極具動感的 8 參數 border-radius
+        const defaultBlob = "60% 40% 30% 70% / 60% 30% 70% 40%";
+        const borderRadius = opts.borderRadius || defaultBlob;
+        
+        this.complexDecor({
+            ...opts,
+            class: `canvas-blob ${opts.class || ''}`,
+            style: `border-radius: ${borderRadius}; ${opts.style || ''}`
+        });
+    }
+
 
     /**
      * 圖片物件

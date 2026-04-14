@@ -1,22 +1,32 @@
----
 name: ppt-master
-description: "極致簡報藝術 V13.7 (LTS)：敘事畫卷與物理座標代管引擎。實作「簡報即畫作」美學，確保 PPTX 與網頁預覽在 192 DPI 下具備 1:1 的藝術完整性。"
+description: "極致簡報藝術 V2.1.8 (Enterprise)：視覺貴族升級。正式具備「網頁繪圖收割 (Web-to-Asset Harvesting)」能力，支援 Retina 級流體圖形與網格漸變自動資產化。"
 license: MIT (Derived)
 metadata:
-  version: "13.7.0"
+  version: "2.1.8"
   category: productivity
-  engine: "Narrative Architecture: V13.7 Bridge (Dynamic Harvest) + PptxGenJS"
-  visual_standard: "K-PUNK EDITORIAL V3 / Dynamic Flow Alignment"
-  aesthetic_parity: "WCAG 4.5:1 / 8pt Grid Artistry"
+  engine: "V2.1.8 Visual-Aesthetic + Concurrent-Harvesting"
+  visual_standard: "SLIDESGO-FIDELITY / Retina 2x Rendering"
+  aesthetic_parity: "WCAG 4.5:1 / 8pt Grid / Organic Blobs"
   l10n: "Traditional Chinese (Mandarin)"
 
 ---
 
-# PPT Master (簡報大師 V13.7 LTS)
+# PPT Master (簡報大師 V2.1.8 Enterprise)
+
+
+
+
+
+
+
+
+> [!IMPORTANT]
+> **唯一作業標準協議 (Mandatory Protocol)**
+> 在執行任何簡報生成任務之前，你 **必須首先讀取並嚴格遵循 [COMMANDER.md](./COMMANDER.md) 中規定的 V17.8+ SOP 門檻**。禁止跳過確認步驟，禁止產出本手冊規定以外的自創網頁或混亂流程。
 
 ## 核心概述
 
-PPT Master V13.7 採用「192 DPI 物理絕對對位」邏輯。系統透過 1:1 的座標收割，確保設計在網頁預覽與 PowerPoint 實體檔案中完全一致。
+PPT Master V2.1.5 採用「192 DPI 物理絕對對位」邏輯。系統透過 1:1 的座標收割，確保設計在網頁預覽與 PowerPoint 實體檔案中完全一致。
 
 ## DNA-Scanner 掃描規範 (規律掃描)
 
@@ -38,17 +48,18 @@ PPT Master V13.7 採用「192 DPI 物理絕對對位」邏輯。系統透過 1:1
     - **192 DPI 映射**：`Inch = PX / 192`。這對應到 10" x 5.625" 的 PPT 佈局。
     - **對比度門檻**：文字與背景對比度必須符合 WCAG AA (>= 4.5:1)。
 - **設計風格**:
-    - **Dark Mode First**: 強烈建議使用深色背景 (#000000 或 #0D1117)。
-    - **Monospace Accent**: 技術數據使用 Courier New 字體。
+    - **自適應美學 (Adaptive Theme)**：色彩與字體應嚴格遵循 GATE 1 所定義的主題規範，預設優先尊重 PowerPoint 原始的白底物理性。
 
 ## 物理代位協議 (Physical Mapping Protocol)
+
 
 - **座標常量**: 基準 DPI 為 192。
 - **編譯模式**: 支援 `fillSlide(renderer)` 動態擷取與靜態 `items` 讀取雙軌制。
 
-## 內容優先流程 (Content-First Workflow)
+## 指揮官操作規範與互動 SOP (Commander SOP)
 
-1. **文本草案 (`presentation_content.md`)**: 定義每頁故事點與內容。
-2. **設計系統 (`design_system.md`)**: 定義配色與字級。
-3. **實作 (`slides/*.js`)**: 使用 `Renderer` 寫作。
-4. **編譯 (`engine.js`)**: 生成 `.pptx`。
+本技能的執行權力完全由 **[COMMANDER.md](./COMMANDER.md)** 代管。AI 助理必須嚴格執行三階段門檻：
+
+1. **GATE 1 (素材與文本確認)**：提供分頁內容、Layout 構想與 Emoji 素材建議，並等待確認。
+2. **GATE 2 (網頁視覺與調整)**：生成 `outputs/preview.html` 供使用者開啟，並進行視覺微調循環。
+3. **GATE 3 (實體編譯)**：嚴禁在前兩項通過前產出 PPTX。
