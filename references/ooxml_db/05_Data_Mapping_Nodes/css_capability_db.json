@@ -1,0 +1,60 @@
+{
+  "version": "2.1.29",
+  "comment": "OOXML 原生能力數據庫 - 用於引導渲染大腦決策",
+  
+  "supported_properties": [
+    "background-color",
+    "color",
+    "border-color",
+    "border-width",
+    "border-style",
+    "border-radius",
+    "font-size",
+    "font-family",
+    "font-weight",
+    "text-align",
+    "opacity",
+    "width",
+    "height",
+    "top",
+    "left",
+    "transform",
+    "filter",
+    "background-image",
+    "clip-path"
+  ],
+
+  "strict_blacklist": {
+    "conic-gradient": "PPT 不支援角錐漸層",
+    "repeating-linear-gradient": "重複漸層易產生精確度誤差，建議截圖",
+    "repeating-radial-gradient": "重複漸層易產生精確度誤差，建議截圖",
+    "mix-blend-mode": "PPT 不支援 CSS 混合模式 (如 Overlay/Multiply)",
+    "backdrop-filter": "玻璃擬態磨砂效果 PPT 無法原生渲染",
+    "mask-image": "複雜 CSS 遮罩建議截圖"
+  },
+
+  "advanced_mapping_rules": {
+    "filter": {
+      "allow": ["drop-shadow", "opacity", "blur"],
+      "note": "blur 將映射至 PPT 的 SoftEdges (證據: <a:softEdge>)",
+      "implementation": "SoftEdge = Math.min(100, blurPx)"
+    },
+    "border-style": {
+      "allow": ["solid", "dashed", "dotted"],
+      "implementation": "dashed -> dash, dotted -> dot (證據: <a:prstDash>)"
+    },
+    "border-radius": {
+        "allow": ["px", "%"],
+        "implementation": "Math.min(0.5, radiusPx / Math.max(w, h))"
+    },
+    "background-image": {
+      "allow": ["linear-gradient", "radial-gradient"],
+      "deny": ["url"],
+      "note": "url 背景建議交由 renderer.image 處理而非 css"
+    },
+    "clip-path": {
+        "allow": ["circle", "ellipse", "inset", "polygon"],
+        "note": "基礎幾何裁切可映射至 PPT 原生形狀"
+    }
+  }
+}

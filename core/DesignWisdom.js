@@ -9,27 +9,58 @@ class DesignWisdom {
         this.SCALE = 1.618;
         this.BASE_SIZE = 28;
         
-        // 🎨 主題庫：定義配色與系統字體組合
+        // 🎨 主題庫：定義配色、系統字體組合與視覺原型
         this.ThemeLibrary = {
             'DARK_TECH': {
                 bg: '000000',
                 primary: '7F00FF',
                 text: 'FFFFFF',
-                fonts: { title: 'Impact, Segoe UI Black', body: 'Consolas, Courier New' }
+                fonts: { title: 'Impact, Segoe UI Black', body: 'Consolas, Courier New' },
+                archetype: 'CYBER_GLOW'
             },
             'LIGHT_LUXURY': {
                 bg: 'FAFAFA',
                 primary: '003366',
                 text: '1A1A1A',
-                fonts: { title: 'Microsoft JhengHei UI, Segoe UI Light', body: 'Microsoft JhengHei, Segoe UI' }
+                fonts: { title: 'Microsoft JhengHei UI, Segoe UI Light', body: 'Microsoft JhengHei, Segoe UI' },
+                archetype: 'GLASS_MODERN'
             },
             'CORP_BLUE': {
                 bg: 'FFFFFF',
                 primary: '005BB7',
                 text: '202104',
-                fonts: { title: 'Arial Black, Segoe UI', body: 'Arial, Segoe UI' }
+                fonts: { title: 'Arial Black, Segoe UI', body: 'Arial, Segoe UI' },
+                archetype: 'LUXURY_MINIMAL'
             }
         };
+    }
+
+    /**
+     * 密度檢測：使用 10x10 矩陣計算空間占用率 (White Space Guard)
+     */
+    calculateDensity(shapes) {
+        const grid = Array(10).fill(0).map(() => Array(10).fill(0));
+        let occupiedCells = 0;
+
+        shapes.forEach(s => {
+            const startX = Math.floor(s.left * 10);
+            const startY = Math.floor(s.top * 10);
+            const endX = Math.ceil((s.left + s.width) * 10);
+            const endY = Math.ceil((s.top + s.height) * 10);
+
+            for (let y = Math.max(0, startY); y < Math.min(10, endY); y++) {
+                for (let x = Math.max(0, startX); x < Math.min(10, x); x++) {
+                    if (grid[y][x] === 0) {
+                        grid[y][x] = 1;
+                        occupiedCells++;
+                    }
+                }
+            }
+        });
+
+        const density = occupiedCells / 100;
+        console.log(`📊 [DesignWisdom] 空間占用率: ${(density * 100).toFixed(1)}%`);
+        return density;
     }
 
     /**
@@ -41,17 +72,16 @@ class DesignWisdom {
 
 
     /**
-     * 為藍圖中的 Shapes 分配語義權重
+     * 為藍圖中的 Shapes 分配語義權重，並執行「智慧碰撞求解」與「字級共識」
      */
     assignSemantics(shapes) {
-        // ... (保持先前的物理過濾與碰撞偵測邏輯)
         const validShapes = shapes.filter(s => s.type.includes('TEXT_BOX') && s.width > 0.12);
         const sorted = [...validShapes].sort((a, b) => {
             if (Math.abs(a.top - b.top) > 0.05) return a.top - b.top;
             return b.width - a.width;
         });
 
-        const semanticallyTyped = sorted.map((box, idx) => {
+        let semanticallyTyped = sorted.map((box, idx) => {
             let role = 'BODY';
             if (idx === 0) role = 'TITLE';
             else if (idx === 1 && box.top < 0.45) role = 'SUBTITLE';
@@ -63,16 +93,85 @@ class DesignWisdom {
             };
         });
 
-        for (let i = 0; i < semanticallyTyped.length; i++) {
-            for (let j = i + 1; j < semanticallyTyped.length; j++) {
-                const a = semanticallyTyped[i];
-                const b = semanticallyTyped[j];
-                const isOverlapping = !(a.left + a.width < b.left || a.left > b.left + b.width || 
-                                       a.top + a.height < b.top || a.top > b.top + b.height);
-                if (isOverlapping) semanticallyTyped[j].idealFontSize *= 0.7;
-            }
+        // [V2.2] 內文共識治理 (Sibling Consensus)
+        const bodies = semanticallyTyped.filter(it => it.role === 'BODY');
+        if (bodies.length > 1) {
+            console.log(`📏 [DesignWisdom] 執行內文共識治理 (N:${bodies.length})...`);
+            // 取中位數理想字級
+            const sizes = bodies.map(b => b.idealFontSize).sort((a, b) => a - b);
+            const consensusSize = sizes[Math.floor(sizes.length / 2)];
+            bodies.forEach(b => {
+                b.idealFontSize = Math.min(b.idealFontSize, consensusSize);
+            });
         }
+
+        // --- [V2.1.31] 智慧碰撞求解器 (Iterative Collision Solver) ---
+        const MAX_ITERATIONS = 5;
+        const MIN_FONT_SIZE = 16;
+        let iteration = 0;
+        let hasOverlap = true;
+
+        console.log(`🧠 [DesignWisdom] 啟動佈局談判 (Pass: 0)...`);
+
+        while (hasOverlap && iteration < MAX_ITERATIONS) {
+            hasOverlap = false;
+            iteration++;
+            let changed = false;
+
+            for (let i = 0; i < semanticallyTyped.length; i++) {
+                for (let j = i + 1; j < semanticallyTyped.length; j++) {
+                    const a = semanticallyTyped[i];
+                    const b = semanticallyTyped[j];
+                    
+                    // 核心碰撞偵測
+                    const isOverlapping = !(a.left + a.width < b.left || a.left > b.left + b.width || 
+                                           a.top + a.height < b.top || a.top > b.top + b.height);
+                    
+                    if (isOverlapping) {
+                        hasOverlap = true;
+                        // 執行對等壓減：如果重疊，兩者皆縮小，但 BODY 縮小較多
+                        const shrinkFactor = (b.role === 'TITLE' || b.role === 'SUBTITLE') ? 0.9 : 0.8;
+                        const newSize = Math.max(MIN_FONT_SIZE, Math.floor(b.idealFontSize * shrinkFactor));
+                        
+                        if (newSize < b.idealFontSize) {
+                            b.idealFontSize = newSize;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if (!changed) break; // 若無法再縮小，則強制結束協商
+        }
+
+        if (iteration >= MAX_ITERATIONS) console.warn(`⚠️ [DesignWisdom] 達到佈局協商上限 (${MAX_ITERATIONS})，已提供最佳解。`);
+        else console.log(`✅ [DesignWisdom] 佈局協商於第 ${iteration} 次成功收斂。`);
+
         return semanticallyTyped;
+    }
+
+    /**
+     * [V2.2] 畫布平衡計算法
+     * 職責：計算內容物件的「視覺重心」，回傳裝飾層應對位的補償座標。
+     */
+    calculateVisualWeight(mappedItems) {
+        if (!mappedItems || mappedItems.length === 0) return { x: 0.8, y: 0.2 }; // 預設右上
+        
+        let avgX = 0, avgY = 0;
+        mappedItems.forEach(it => {
+            const weight = it.role === 'TITLE' ? 2 : 1;
+            avgX += (it.x / 1920) * weight;
+            avgY += (it.y / 1080) * weight;
+        });
+        
+        const totalWeight = mappedItems.reduce((acc, it) => acc + (it.role === 'TITLE' ? 2 : 1), 0);
+        const centroidX = avgX / totalWeight;
+        const centroidY = avgY / totalWeight;
+
+        // 回傳互補座標 (若重心在左，裝飾在右)
+        return {
+            x: centroidX > 0.5 ? 0.2 : 0.8,
+            y: centroidY > 0.5 ? 0.2 : 0.8
+        };
     }
 
     calculateOptimalFontSize(box, role) {
@@ -90,8 +189,9 @@ class DesignWisdom {
     /**
      * 封裝：將使用者內容與藍圖結合
      */
-    mapContent(blueprint, content, themeName = 'DARK_K_PUNK') {
+    mapContent(blueprint, content, themeName = 'LIGHT_LUXURY') {
         const theme = this.getTheme(themeName);
+        const density = this.calculateDensity(blueprint.shapes);
         const semanticallyTyped = this.assignSemantics(blueprint.shapes);
         const mapped = [];
 
@@ -113,12 +213,14 @@ class DesignWisdom {
                     fontSize: slot.idealFontSize,
                     // 注入主題字體
                     fontFace: (slot.role === 'TITLE' || slot.role === 'SUBTITLE') ? theme.fonts.title : theme.fonts.body,
-                    color: (slot.role === 'TITLE' || slot.role === 'SUBTITLE') ? theme.primary : theme.text
+                    color: (slot.role === 'TITLE' || slot.role === 'SUBTITLE') ? theme.primary : theme.text,
+                    // 注入錨點與層次資訊 (未來可優化)
+                    anchor: slot.anchor || null
                 });
             }
         });
 
-        return { items: mapped, theme };
+        return { items: mapped, theme, density, archetype: theme.archetype };
     }
 }
 

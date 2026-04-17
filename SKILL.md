@@ -1,17 +1,93 @@
 name: ppt-master
-description: "極致簡報藝術 V2.1.8 (Enterprise)：視覺貴族升級。正式具備「網頁繪圖收割 (Web-to-Asset Harvesting)」能力，支援 Retina 級流體圖形與網格漸變自動資產化。"
+description: "極致簡報藝術 V2.3.0 (Narrative Poster Edition)：全面導入「視覺敘事海報化」架構。每頁均以海報張力為標準，結合 Sovereign Design API 與 AI 場景判斷力，產出兼具故事連貫性與視覺爆發力的簡報。"
 license: MIT (Derived)
 metadata:
-  version: "2.1.8"
+  version: "2.3.0"
   category: productivity
-  engine: "V2.1.8 Visual-Aesthetic + Concurrent-Harvesting"
-  visual_standard: "SLIDESGO-FIDELITY / Retina 2x Rendering"
-  aesthetic_parity: "WCAG 4.5:1 / 8pt Grid / Organic Blobs"
+  engine: "V2.3.0 Narrative-Poster + Sovereign-Design"
+  visual_standard: "POSTER_FIDELITY / Scene-Palette / Extreme-Hierarchy"
+  aesthetic_parity: "Hero-Intensity / Backdrop-Blob / Offset-Grid"
   l10n: "Traditional Chinese (Mandarin)"
 
 ---
 
-# PPT Master (簡報大師 V2.1.8 Enterprise)
+# PPT Master (簡報大師 V2.3.0 Narrative Poster Edition)
+
+> [!IMPORTANT]
+> **唯一作業標準協議 (Mandatory Protocol)**
+> 在執行任何簡報生成任務之前，你 **必須按順序閱讀以下三個文件**：
+> 1. **[COMMANDER.md](./COMMANDER.md)** — 三閘門 SOP，禁止跳過
+> 2. **[references/AESTHETIC_CORE.md](./references/AESTHETIC_CORE.md)** — 物理規範、比例規律、場景色調
+> 3. **[references/NARRATIVE_DESIGN.md](./references/NARRATIVE_DESIGN.md)** — 每種頁面類型的敘事設計策略
+
+## 核心概述
+
+PPT Master V2.3.0 採用「海報導向敘事設計」。每一頁都有明確的**英雄元素 (Hero Element)**，文字層級採**極端對比**，確保在投影機輸出下依然清晰有力。最終透過 1:1 的物理座標換算，確保網頁預覽與 PPTX 實體視覺完全一致。
+
+## DNA-Scanner 掃描規範 (強制執行)
+
+在生成任何投影片之前，AI 必須自發執行「規律掃描」：
+
+### 1. 層級完整性 (Layer Integrity)
+- **Layer 0 (Background)**: Mesh Gradient 底座，必須存在。
+- **Layer 10-20 (Atmosphere)**: Backdrop Blobs、大氣光暈。
+- **Layer 30-40 (Background Anchor)**: 背景裝飾大字/圖形，opacity 4-8%。
+- **Layer 50-99 (Content)**: 所有標題、內文、Glass Cards。
+- **Layer 100+ (Topmost)**: Marker 標籤、浮水印。
+
+### 2. 空間與字體規範 (Spatial & Typography)
+- **安全邊距**: 左右各 160px，上 100px，下 160px。
+- **禁止水平居中**：主標題 x 固定於 160-240px 範圍。
+- **字體層級**（必須遵守）：
+
+  | 層級 | 字級 | 說明 |
+  |---|---|---|
+  | Hero Title | **160-200px** | 頁面主標題 |
+  | Section Label | 80-100px | 工具名/章節小標 |
+  | Body | **48-56px** | 一般內文 |
+  | Caption/Marker | 28-36px | 說明文字 |
+  | Background Anchor | 400-600px | 裝飾背景大字 |
+
+### 3. 設計思考強制協議 (Design Thinking Protocol)
+AI 完成每個 slide JS **後**，必須自問：
+```
+☐ 這頁的「英雄元素」是什麼？觀眾第一眼會看向哪裡？
+☐ 主標題 ≥ 160px？內文 ≥ 48px？
+☐ 是否有 Background Anchor（背景大字/錨點）？
+☐ 主標題是否偏位設計（非置中）？
+☐ [Harvested] 元素是否與標題產生景深重疊？
+☐ 文字下是否有 Backdrop Blob 確保投影可辨識？
+☐ 場景色調是否與 AESTHETIC_CORE §4 的段落匹配？
+☐ 頁面類型是否與 NARRATIVE_DESIGN 中的策略吻合？
+```
+若有任何一條未通過，**必須修正後再提交**。
+
+## 物理代位協議 (Physical Mapping Protocol)
+
+- **設計單位**: HTML px（基準 1920x1080）。
+- **PPTX 換算**:
+  - 座標/尺寸：`emu = Math.round(px / 192 * 914400)`
+  - 字體：`halfPt = Math.round(px * 72 / 192 * 200)`
+- **向量優先治理**: 參閱 [VECTOR_GOVERNANCE.md](./VECTOR_GOVERNANCE.md)。
+
+## 指揮官操作規範 (Commander SOP)
+本技能執行由 **[COMMANDER.md](./COMMANDER.md)** 代管。三階段門檻：
+1. **GATE 1**: 提案 `presentation_content.md` → 等待確認
+2. **GATE 2**: 生成 `outputs/preview.html` → 視覺微調
+3. **GATE 3**: 確認 px→EMU 換算 → 實體編譯
+
+license: MIT (Derived)
+metadata:
+  version: "2.2.0"
+  category: productivity
+  engine: "V2.2.0 Hybrid-Aesthetic + Alpha-Transparent Harvesting"
+  visual_standard: "NOTEBOOK_LM_FIDELITY / Canvas-Driven Balancing"
+  aesthetic_parity: "Alpha-Channel Integrity / Glass-morphism V2 / Sibling Consensus"
+  l10n: "Traditional Chinese (Mandarin)"
+
+---
+
+# PPT Master (簡報大師 V2.2.0 Computational Aristocracy)
 
 
 
@@ -52,9 +128,9 @@ PPT Master V2.1.5 採用「192 DPI 物理絕對對位」邏輯。系統透過 1:
 
 ## 物理代位協議 (Physical Mapping Protocol)
 
-
 - **座標常量**: 基準 DPI 為 192。
 - **編譯模式**: 支援 `fillSlide(renderer)` 動態擷取與靜態 `items` 讀取雙軌制。
+- **向量優先治理**: **必須參閱並遵循 [VECTOR_GOVERNANCE.md](./VECTOR_GOVERNANCE.md)** 進行「顯式標記 (Explicit Tagging)」，以極大化原生可編輯性。
 
 ## 指揮官操作規範與互動 SOP (Commander SOP)
 

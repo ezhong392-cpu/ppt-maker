@@ -1,25 +1,27 @@
 /**
- * PPT-MASTER V2.1 Demo Slide: Blueprint Integration
+ * PPT-MASTER V2.2 Demo Slide: Hybrid Mastery (混合大師)
+ * 職責：展示 V2.2 的畫布平衡演算法與底層氛圍噴繪能力。
  */
 module.exports = {
   fillSlide: (renderer) => {
-    // 🎭 V2.1 新美學邏輯：僅提供內容，座標交給藍圖
+    // 🎭 V2.2 混合大師：只需提供內容，設計層次交給引擎與 DesignWisdom
     renderer.useBlueprint({
-      title: "PPT-MASTER V2.1 藍圖架構",
-      subtitle: "解決 AI 2D 空間直覺缺失的終極方案",
+      title: "PPT-MASTER V2.2 混合大師架構",
+      subtitle: "NotebookLM 級美學與 PPT 原生編輯權的完美共存",
       items: [
-        "1. 特徵檢索：基於物件數量的 SQL 精準匹配",
-        "2. 設計智慧：自動分配標題、副標與字級",
-        "3. 狀態鎖定：瀏覽器實時座標收割與 1:1 鎖定",
-        "4. 混血組裝：動態擴充插槽以適應任意長度內容"
+        "1. 內容鎖定：所有文字強制標記為 Native OOXML，保證 100% 可編輯。",
+        "2. 氛圍收割：背景網格、流體塊與模糊陰影採 192 DPI 透明收割。",
+        "3. 畫布平衡：DesignWisdom 會自動計算重心並將裝飾噴繪在互補位點。",
+        "4. 真透明度：徹底解決 headless 渲染中的 alpha 通道黑底問題。"
       ]
     });
 
-    // 依然支援傳統手動物件添加 (Layer 0 背景)
-    renderer.rect({
-      x: 0, y: 0, w: 1920, h: 1080,
-      fill: { color: '0D1117' },
-      layer: 0
+    // 手動添加一個毛玻璃面板示範 (Optional)
+    renderer.glassPanel({
+      id: 'demo-glass-card',
+      x: 100, y: 850, w: 1720, h: 100,
+      fill: { color: 'FFFFFF' },
+      dataset: { role: 'status-bar' }
     });
   }
 };

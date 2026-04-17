@@ -1,450 +1,691 @@
+/**
+ * PPT-MASTER Engine (V3.0 Sovereign Render Decision Edition)
+ * 職責：全案調度中心。
+ *
+ * ── V3.0 新增 ──────────────────────────────────────────────────
+ * compileManifest(manifestPath):
+ *   讀取 AI 在 GATE 2.5 寫下的 render_manifest.json，照單全收。
+ *   不做任何渲染路徑判斷 ── 決策者是 AI，engine 只是執行者。
+ *
+ * ── V2.6 保留（向下相容）───────────────────────────────────────
+ * compile(dataList):
+ *   舊版自動編譯，保留供 legacy 使用。
+ *
+ * 座標換算基準 (LAYOUT_WIDE = 13.33" × 7.5"):
+ *   toInX = px × 13.33 / 1920
+ *   toInY = px × 7.5  / 1080
+ *   toPt  = px × 7.5 × 72 / 1080 (≈ px × 0.5)
+ */
+
 const fs = require('fs');
 const path = require('path');
-const http = require('http');
 const PptxGenJS = require('pptxgenjs');
-const { chromium } = require('playwright');
-const Capacitor = require('./core/OOXML_Capacitor');
+const Harvester = require('./core/harvester');
 
-/**
- * PPT-MASTER Engine V2.1.5 (Adaptive Aesthetic Edition)
- * 核心思維：自適應主題驅動，輸出路徑隔離。
- */
 class Engine {
-  constructor(projectPath) {
-    this.projectPath = projectPath;
-    this.pptx = new PptxGenJS();
-    this.PORT = 0;
-    
-    this.LAYOUT_NAME = 'MASTER_DNA_192';
-    this.pptx.defineLayout({ name: this.LAYOUT_NAME, width: 10, height: 5.625 });
-    this.pptx.layout = this.LAYOUT_NAME;
-    this.PX_TO_INCH = 10 / 1920; 
-    this.UNIT_SCALE = 405 / 1080; 
-  }
-
-  toInches(px) { return parseFloat(px || 0) * this.PX_TO_INCH; }
-
-  /**
-   * 萬能色彩解析器 (V17.5)
-   */
-  parseColor(colorStr) {
-    if (!colorStr || colorStr === 'rgba(0, 0, 0, 0)' || colorStr === 'transparent' || colorStr === 'none') {
-        return { hex: 'FFFFFF', alpha: 0, isTransparent: true };
+    constructor() {
+        this.projectPath = '';
+        this.outputPath = '';
+        this.tempDir = '';
     }
-    const rgbaMatch = colorStr.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s\/]+([\d.]+))?\)/);
-    if (rgbaMatch) {
-        const hex = [rgbaMatch[1], rgbaMatch[2], rgbaMatch[3]]
-            .map(x => parseInt(x).toString(16).padStart(2, '0'))
-            .join('').toUpperCase();
-        const a = rgbaMatch[4] !== undefined ? parseFloat(rgbaMatch[4]) : 1;
-        return { hex, alpha: a, isTransparent: a === 0 };
-    }
-    let hex = colorStr.replace('#', '').toUpperCase();
-    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-    if (hex.length === 8) hex = hex.substring(0, 6);
-    const isValidHex = /^[0-9A-F]{6}$/.test(hex);
-    return { hex: isValidHex ? hex : 'FFFFFF', alpha: 1, isTransparent: !isValidHex };
-  }
 
-  async startServer() {
-    const StateLock = require('./core/StateLock');
-    const lockManager = new StateLock(this.projectPath);
-
-    const server = http.createServer((req, res) => {
-        let urlPath = req.url.split('?')[0];
-
-        // V2.1 API: Handle State Lock
-        if (req.method === 'POST' && urlPath === '/api/lock') {
-            let body = '';
-            req.on('data', chunk => { body += chunk.toString(); });
-            req.on('end', () => {
-                try {
-                    const { slideName, items } = JSON.parse(body);
-                    lockManager.saveLock(slideName, items);
-                    res.writeHead(200, { 'Content-Type': 'application/json' });
-                    res.end(JSON.stringify({ status: 'success' }));
-                } catch (e) {
-                    res.writeHead(400); res.end(JSON.stringify({ error: e.message }));
-                }
-            });
-            return;
-        }
-
-        let filePath = path.join(this.projectPath, urlPath === '/' ? 'outputs/preview.html' : urlPath);
-        if (urlPath.includes('/lib/')) filePath = path.join(__dirname, urlPath);
-
-        if (fs.existsSync(filePath) && fs.lstatSync(filePath).isFile()) {
-            const ext = path.extname(filePath);
-            const contentType = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[ext] || 'text/plain';
-            res.writeHead(200, { 'Content-Type': contentType });
-            fs.createReadStream(filePath).pipe(res);
-        } else {
-            res.writeHead(404); res.end();
-        }
-    });
-
-    return new Promise((resolve, reject) => {
-        server.listen(0, '127.0.0.1', () => resolve(server));
-        server.on('error', reject);
-    });
-  }
-
-
-  async harvest(dataList) {
-    console.log(`📡 [ENGINE] 啟動 V2.1.5 自適應主題收割模式...`);
-    const snapshotsDir = path.join(this.projectPath, 'outputs', 'assets', 'snapshots');
-    if (fs.existsSync(snapshotsDir)) fs.rmSync(snapshotsDir, { recursive: true, force: true });
-    fs.mkdirSync(snapshotsDir, { recursive: true });
-
-    const templatePath = path.join(__dirname, 'lib', 'canvas.template.html');
-    let html = fs.readFileSync(templatePath, 'utf-8');
-    html = html.replace('{{SLIDE_DATA}}', JSON.stringify(dataList));
-    fs.writeFileSync(path.join(this.projectPath, 'tmp_harvest.html'), html);
-
-    const server = await this.startServer();
-    this.PORT = server.address().port;
-    
-    try {
-        const browser = await chromium.launch({ headless: true });
-        try {
-            // Retina 級距渲染 (High-DPI)：確保截圖具備高像素密度
-            const context = await browser.newContext({ 
-                deviceScaleFactor: 2, 
-                viewport: { width: 1920, height: 1080 } 
-            });
-            const page = await context.newPage();
-            
-            await page.goto(`http://127.0.0.1:${this.PORT}/?harvest=true`);
-            await page.waitForLoadState('networkidle');
-            // await page.evaluate(() => document.body.classList.add('is-purity-mode')); // 移除強制白底模式以支援透明收割
-
-
-            const harvestedSlides = [];
-            for (let i = 0; i < dataList.slides.length; i++) {
-                await page.evaluate((idx) => window.setSlide(idx), i);
-                await page.evaluate(() => document.fonts.ready);
-                await page.waitForTimeout(1500); 
-
-                const items = await page.evaluate(async () => {
-                    const canvas = document.querySelector('.slide-wrapper.active .slide-canvas');
-                    if (!canvas) return [];
-                    const results = [];
-                    const elements = Array.from(canvas.getElementsByTagName('*'));
-                    
-                    for (let elIdx = 0; elIdx < elements.length; elIdx++) {
-                        const el = elements[elIdx];
-                        // 強制分配 ID，若無則生成
-                        if (!el.id) el.id = `canvas-obj-${elIdx}`;
-                        el.setAttribute('data-harvest-id', el.id);
-
-                        const rect = el.getBoundingClientRect();
-                        const canvasRect = canvas.getBoundingClientRect();
-                        const style = window.getComputedStyle(el);
-                        
-                        const hasBackground = (style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.backgroundColor !== 'transparent' && style.backgroundColor !== 'none') ||
-                                              (style.backgroundImage !== 'none' && style.backgroundImage !== '');
-                        const hasBorder = parseInt(style.borderWidth) > 0;
-                        
-                        // 終端文字節點判定：包含文字，且子元素中沒有人包含文字 (避免重複收割)
-                        const rawText = el.innerText.trim();
-                        const hasChildWithText = Array.from(el.children).some(c => c.innerText.trim().length > 0);
-                        const isTextTerminal = rawText.length > 0 && !hasChildWithText;
-                        
-                        const isRenderable = (hasBackground || hasBorder || isTextTerminal || el.tagName === 'IMG') && rect.width >= 0.5 && rect.height >= 0.5;
-                        
-                        results.push({
-                            id: el.id,
-                            tagName: el.tagName,
-                            x: rect.left - canvasRect.left,
-                            y: rect.top - canvasRect.top,
-                            w: rect.width,
-                            h: rect.height,
-                            color: style.color,
-                            backgroundColor: style.backgroundColor,
-                            opacity: parseFloat(style.opacity || 1),
-                            fontSize: parseFloat(style.fontSize),
-                            fontWeight: style.fontWeight,
-                            fontFamily: style.fontFamily,
-                            textAlign: style.textAlign,
-                            borderWidth: parseFloat(style.borderWidth),
-                            borderColor: style.borderColor,
-                            boxShadow: style.boxShadow,
-                            zIndex: style.zIndex,
-                            text: isTextTerminal ? rawText : null,
-                            isImg: el.tagName === 'IMG',
-                            // [V2.1.43] 跨瀏覽器捕捉強化：顯式獲取影響「大腦決策」的關鍵屬性
-                            style: `${el.style.cssText}; background-image: ${style.backgroundImage}; filter: ${style.filter}; backdrop-filter: ${style.backdropFilter}; border-radius: ${style.borderRadius}; border-style: ${style.borderStyle};`, 
-                            src: el.tagName === 'IMG' ? el.src : null,
-                            isRenderable
-                        });
-                    }
-                    return results;
-                });
-
-                const complexItems = items.filter(it => it.isRenderable && Capacitor.isTooComplex(it.style, 'rect'));
-                if (complexItems.length > 0) {
-                    const assetDir = path.join(this.projectPath, 'outputs', 'assets', 'harvested');
-                    if (!fs.existsSync(assetDir)) fs.mkdirSync(assetDir, { recursive: true });
-
-                    for (const it of complexItems) {
-                        const fileName = `S${i}_L${it.zIndex || 0}_${it.id}_${it.tagName.toLowerCase()}.png`;
-                        const filePath = path.join(assetDir, fileName);
-
-                        await page.evaluate((targetId) => {
-                            document.body.style.background = 'transparent';
-                            const workspace = document.querySelector('#workspace');
-                            if (workspace) workspace.style.background = 'transparent';
-                            const main = document.querySelector('.main');
-                            if (main) main.style.background = 'transparent';
-
-                            const els = document.querySelectorAll('.layer-item');
-                            els.forEach(el => {
-                                el.style.display = (el.id === targetId) ? 'block' : 'none';
-                                const hasExplicitBg = el.style.background && !el.style.background.includes('gradient');
-                                if (!hasExplicitBg && (el.classList.contains('canvas-complex'))) {
-                                    el.style.backgroundColor = 'transparent';
-                                }
-                            });
-
-                            const canvas = document.querySelector('.slide-wrapper.active .slide-canvas');
-                            if (canvas) {
-                                canvas.style.background = 'transparent';
-                                canvas.style.backgroundImage = 'none';
-                            }
-                        }, it.id);
-                        
-                        const blurRadius = Capacitor.getBlurRadius(it.style);
-                        const padding = blurRadius * 1.5;
-                        
-                        const locator = page.locator(`[data-harvest-id="${it.id}"]`);
-                        await locator.screenshot({ 
-                            omitBackground: true, 
-                            path: filePath,
-                            clip: {
-                                x: it.x - padding,
-                                y: it.y - padding,
-                                width: it.w + (padding * 2),
-                                height: it.h + (padding * 2)
-                            }
-                        });
-                        
-                        it.harvestPadding = padding;
-                        await page.evaluate(() => {
-                            document.querySelectorAll('.layer-item').forEach(el => el.style.display = 'block');
-                        });
-
-                        it.src = filePath;
-                        it.isImg = true;
-                    }
-                }
-
-                const debugPath = path.join(this.projectPath, 'outputs', 'assets', `harvest_debug_slide_${i}.json`);
-                if (!fs.existsSync(path.dirname(debugPath))) fs.mkdirSync(path.dirname(debugPath), { recursive: true });
-                fs.writeFileSync(debugPath, JSON.stringify(items, null, 2));
-
-                harvestedSlides.push({ name: dataList.slides[i].name, theme: dataList.slides[i].theme, items });
-            }
-            return harvestedSlides;
-        } finally { await browser.close(); }
-    } finally {
-        server.close();
-        if (fs.existsSync(path.join(this.projectPath, 'tmp_harvest.html'))) fs.unlinkSync(path.join(this.projectPath, 'tmp_harvest.html'));
-    }
-  }
-
-  async compile(slides) {
-    const StateLock = require('./core/StateLock');
-    const lockManager = new StateLock(this.projectPath);
-
-    for (const slideData of slides) {
-      const slide = this.pptx.addSlide();
-      slide.background = { color: this.parseColor(slideData.theme.bg).hex };
-
-      const lockedItems = lockManager.getLock(slideData.name);
-      let itemsToRender = [];
-      
-      if (lockedItems) {
-          itemsToRender = lockedItems.map(lockIt => {
-              const harvestedIt = slideData.items.find(hIt => hIt.id === lockIt.id);
-              return harvestedIt ? { ...lockIt, ...harvestedIt, x: lockIt.x, y: lockIt.y, w: lockIt.w, h: lockIt.h } : lockIt;
-          });
-      } else {
-          itemsToRender = slideData.items;
-      }
-      
-      const filteredItems = itemsToRender.filter(it => it.isRenderable);
-      const sortedItems = filteredItems.sort((a, b) => {
-          const la = (parseInt(a.zIndex || a.layer) || 0);
-          const lb = (parseInt(b.zIndex || b.layer) || 0);
-          if (la !== lb) return la - lb;
-          if (a.type === 'text' && b.type !== 'text') return 1;
-          if (a.type !== 'text' && b.type === 'text') return -1;
-          return 0;
-      });
-
-
-      for (const item of sortedItems) {
-        const s = (item.style || "").toLowerCase();
-        const bgInfo = this.parseColor(item.backgroundColor);
-        const textInfo = this.parseColor(item.color);
-        const borderInfo = this.parseColor(item.borderColor);
+    async init(projectPath) {
+        this.projectPath = path.resolve(projectPath);
+        this.tempDir = path.join(this.projectPath, 'temp_harvest');
+        this.outputPath = path.join(this.projectPath, 'outputs');
         
-        let rectRadius = 0;
-        const radiusMatch = s.match(/border-radius:\s*(\d+)px/);
-        if (radiusMatch) {
-            const radiusPx = parseInt(radiusMatch[1]);
-            rectRadius = Math.min(0.5, radiusPx / Math.max(item.w, item.h, 1));
+        if (!fs.existsSync(this.tempDir)) fs.mkdirSync(this.tempDir, { recursive: true });
+        if (!fs.existsSync(this.outputPath)) fs.mkdirSync(this.outputPath, { recursive: true });
+    }
+
+    /**
+     * GATE 3: 混合編譯 (Double-track Hybrid Compilation)
+     */
+    /**
+     * [V2.6] CSS customStyle 解析器
+     * 從 customStyle 字串萃取 opacity 與 font-family
+     */
+    _parseCustomStyle(style = '') {
+        const result = { opacity: 1 };
+        if (!style) return result;
+        const opacityMatch = style.match(/opacity\s*:\s*([\d.]+)/);
+        if (opacityMatch) result.opacity = parseFloat(opacityMatch[1]);
+        return result;
+    }
+
+    /**
+     * [V2.6] CJK-aware 字體選擇
+     * 中文內容強制用 Microsoft JhengHei，避免 Outfit/Inter 渲染亂碼
+     */
+    _getEffectiveFontFace(content, customStyle = '', optFontFace = '') {
+        // [V2.6] 統一使用 Microsoft JhengHei（Windows 內建，支援中英文）
+        // 原因：Outfit/Inter/Calibri 等非系統字體在 PowerPoint 中無法渲染
+        // Microsoft JhengHei 完整支援：
+        //   - CJK 繁體中文 ✓
+        //   - Basic Latin (英數) ✓
+        //   - 符號與標點 ✓
+        return 'Microsoft JhengHei';
+    }
+
+    /**
+     * [V2.7] 增強型 CSS style => pptxGenJS shape 屬性
+     * 支援: solidFill, roundRect, border, opacity, shadow
+     */
+    _parseCssToShape(style = '', opt = {}) {
+        const shape = {};
+
+        // 1. solidFill & Transparency (支援 rgba)
+        const rgbaMatch = style.match(/background(?:-color)?\s*:\s*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)/i);
+        const hexMatch = style.match(/background(?:-color)?\s*:\s*#([0-9A-Fa-f]{6})/i);
+        const whiteMatch = /background(?:-color)?\s*:\s*(white|#fff\b|#ffffff)/i.test(style);
+
+        if (rgbaMatch) {
+            const r = parseInt(rgbaMatch[1]).toString(16).padStart(2, '0');
+            const g = parseInt(rgbaMatch[2]).toString(16).padStart(2, '0');
+            const b = parseInt(rgbaMatch[3]).toString(16).padStart(2, '0');
+            shape.fill = { 
+                color: (r + g + b).toUpperCase(), 
+                transparency: Math.round((1 - parseFloat(rgbaMatch[4])) * 100) 
+            };
+        } else if (hexMatch) {
+            shape.fill = { color: hexMatch[1].toUpperCase() };
+        } else if (whiteMatch) {
+            shape.fill = { color: 'FFFFFF' };
         }
 
-        let dashType = 'solid';
-        if (s.includes('dashed')) dashType = 'dash';
-        if (s.includes('dotted')) dashType = 'dot';
+        // 全域 opacity 疊加
+        const opacityMatch = style.match(/opacity\s*:\s*([\d.]+)/);
+        if (opacityMatch) {
+            const alpha = parseFloat(opacityMatch[1]);
+            if (shape.fill) {
+                // 如果已有透明度，則進行疊加 (相乘)
+                const currentTrans = (shape.fill.transparency || 0) / 100;
+                const finalAlpha = (1 - currentTrans) * alpha;
+                shape.fill.transparency = Math.round((1 - finalAlpha) * 100);
+            } else {
+                shape.fill = { color: 'FFFFFF', transparency: Math.round((1 - alpha) * 100) };
+            }
+        }
 
-        const opts = {
-          x: this.toInches(item.x), y: this.toInches(item.y), w: this.toInches(item.w), h: this.toInches(item.h),
+        // 2. border-radius => rectRadius
+        const radiusMatch = style.match(/border-radius\s*:\s*([\d.]+)px/);
+        if (radiusMatch) {
+            const radiusPx = parseFloat(radiusMatch[1]);
+            const minDim = Math.min(opt.w || opt.w_px || 100, opt.h || opt.h_px || 100);
+            shape.rectRadius = Math.min(0.5, radiusPx / minDim);
+        }
+
+        // 3. border => line (支援單邊邊框拆解)
+        const borderMatch = style.match(/(?:^|;)\s*border\s*:\s*([\d.]+)px\s+\w+\s+(rgba\(.*?\)|#?[0-9A-Fa-f]{3,6})/i);
+        if (borderMatch) {
+            shape.line = this._parseBorderPart(borderMatch[1], borderMatch[2]);
+        } else {
+            // 偵測單邊邊框
+            const sides = ['left', 'right', 'top', 'bottom'];
+            shape.borderSides = {};
+            let hasSide = false;
+            sides.forEach(s => {
+                const re = new RegExp(`border-${s}\\s*:\\s*([\\d.]+)px\\s+\\w+\\s+(rgba\\(.*?\\)|#?[0-9A-Fa-f]{3,6})`, 'i');
+                const m = style.match(re);
+                if (m) {
+                    shape.borderSides[s] = this._parseBorderPart(m[1], m[2]);
+                    hasSide = true;
+                }
+            });
+            if (!hasSide) delete shape.borderSides;
+        }
+
+        // 4. box-shadow => shadow
+        // 對比核心映射規則: 透明 91%, 模糊 73pt, 距離 5pt, 角度 90
+        const shadowMatch = style.match(/box-shadow\s*:\s*([\d.-]+)px\s+([\d.-]+)px\s+([\d.-]+)px\s+(?:[\d.-]+px\s+)?(rgba\(.*?\)|#?[0-9A-Fa-f]{3,6})/i);
+        if (shadowMatch) {
+            const offsetX = parseFloat(shadowMatch[1]);
+            const offsetY = parseFloat(shadowMatch[2]);
+            const blurPx = parseFloat(shadowMatch[3]);
+            const colorStr = shadowMatch[4];
+            
+            let color = '000000';
+            let opacity = 0.15;
+            
+            if (colorStr.startsWith('rgba')) {
+                const cm = colorStr.match(/rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)/i);
+                if (cm) {
+                    color = (parseInt(cm[1]).toString(16).padStart(2, '0') + 
+                             parseInt(cm[2]).toString(16).padStart(2, '0') + 
+                             parseInt(cm[3]).toString(16).padStart(2, '0')).toUpperCase();
+                    opacity = parseFloat(cm[4]);
+                }
+            } else {
+                color = colorStr.replace('#', '').toUpperCase();
+            }
+
+            // 換算公式 (基於使用者建議與經驗值)
+            // CSS Blur -> PPT Blur: 大約 1:1 或 1:3 視效果而定
+            // 使用者建議: 24px -> 73pt
+            const scale = 73 / 24; 
+
+            shape.shadow = {
+                type: 'outer',
+                color: color,
+                opacity: opacity,
+                blur: Math.round(blurPx * scale),
+                offset: Math.round(Math.sqrt(offsetX*offsetX + offsetY*offsetY) * 1.5),
+                angle: Math.round(Math.atan2(offsetY, offsetX) * 180 / Math.PI)
+            };
+        }
+
+        return shape;
+    }
+
+    _parseBorderPart(widthStr, colorStr) {
+        let color = '000000';
+        let trans = 0;
+        if (colorStr.startsWith('rgba')) {
+            const cm = colorStr.match(/rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)/i);
+            if (cm) {
+                color = (parseInt(cm[1]).toString(16).padStart(2, '0') + 
+                         parseInt(cm[2]).toString(16).padStart(2, '0') + 
+                         parseInt(cm[3]).toString(16).padStart(2, '0')).toUpperCase();
+                trans = Math.round((1 - parseFloat(cm[4])) * 100);
+            }
+        } else {
+            color = colorStr.replace('#', '').toUpperCase();
+            if (color.length === 3) color = color.split('').map(c => c + c).join('');
+        }
+        return {
+            color: color,
+            width: Math.max(1, Math.round(parseFloat(widthStr))),
+            transparency: trans
+        };
+    }
+
+    /**
+     * [V2.6] 顏色混合：將帶 opacity 的前景色混合到白色背景
+     */
+    _blendToWhite(hexColor, opacity) {
+        if (opacity >= 1 || !hexColor || hexColor.length < 6) return hexColor;
+        try {
+            const r = parseInt(hexColor.slice(0, 2), 16);
+            const g = parseInt(hexColor.slice(2, 4), 16);
+            const b = parseInt(hexColor.slice(4, 6), 16);
+            const blendR = Math.round(255 + (r - 255) * opacity);
+            const blendG = Math.round(255 + (g - 255) * opacity);
+            const blendB = Math.round(255 + (b - 255) * opacity);
+            return [blendR, blendG, blendB].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+        } catch (e) { return hexColor; }
+    }
+
+    /**
+     * [V3.0] Manifest-Driven Executor
+     * 讀取 AI 的 render_manifest.json，照單執行。不做任何判斷。
+     * @param {string} manifestPath - render_manifest.json 的路徑
+     * @param {string} outputFileName - 輸出的 pptx 檔名
+     */
+    async compileManifest(manifestPath, outputFileName = 'presentation.pptx') {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        console.log(`🏗️ [Engine V3.0] 讀取 AI manifest (${manifest.slides.length} 頁)...`);
+        console.log(`   生成者: ${manifest.generatedBy} | 版本: ${manifest.version}`);
+
+        const pres = new PptxGenJS();
+        pres.layout = 'LAYOUT_WIDE';
+
+        const W_IN = 13.33, H_IN = 7.5, W_PX = 1920, H_PX = 1080;
+        const toInX = (px) => Math.round(px * W_IN / W_PX * 10000) / 10000;
+        const toInY = (px) => Math.round(px * H_IN / H_PX * 10000) / 10000;
+        const toPt  = (px) => Math.max(8, Math.round(px * H_IN * 72 / H_PX));
+
+        // ShapeType 字串 → pptxgenjs 常數映射表
+        const SHAPE_MAP = {
+            'RECTANGLE':          'rect',
+            'rect':               'rect',
+            'ROUNDED_RECTANGLE':  'roundRect',
+            'roundRect':          'roundRect',
+            'ellipse':            'ellipse',
+            'oval':               'ellipse',
+            'line':               'line',
+            'triangle':           'triangle',
+            'diamond':            'diamond',
+            'star5':              'star5',
+            'star6':              'star6',
+            'hexagon':            'hexagon',
         };
 
-        if ((!bgInfo.isTransparent && !item.isImg) || item.borderWidth > 0) {
-            const shapeOpts = {
-                ...opts,
-                fill: (bgInfo.isTransparent || item.isImg) ? null : { color: bgInfo.hex, transparency: Math.round((1 - (bgInfo.alpha * item.opacity)) * 100) },
-                rectRadius: rectRadius
-            };
-            if (item.borderWidth > 0) {
-                shapeOpts.line = { 
-                    color: borderInfo.hex, 
-                    width: item.borderWidth * this.UNIT_SCALE, 
-                    transparency: Math.round((1 - (borderInfo.alpha * item.opacity)) * 100),
-                    dashType: dashType
-                };
+        // [V3.1 Fix] 全清截圖快取（不限副檔名）
+        // 修復：舊版 --compile 模式留下的黑底 PNG 若不清除，
+        // 會被新版 --manifest 模式的同名 ID 誤用，造成新舊指令互相干擾。
+        if (fs.existsSync(this.tempDir)) {
+            const old = fs.readdirSync(this.tempDir);
+            old.forEach(f => fs.unlinkSync(path.join(this.tempDir, f)));
+            if (old.length > 0) {
+                console.log(`🗑️  [Engine V3.1] 全清 temp_harvest 殘留 (${old.length} 檔，防止新舊模式干擾)`);
             }
-            slide.addShape(this.pptx.ShapeType.rect, shapeOpts);
         }
 
-        if (item.isImg && item.src) {
-            const p = item.harvestPadding || 0;
-            const finalOpts = {
-                path: item.src,
-                x: this.toInches(item.x - p),
-                y: this.toInches(item.y - p),
-                w: this.toInches(item.w + (p * 2)),
-                h: this.toInches(item.h + (p * 2))
-            };
-            slide.addImage(finalOpts);
+        const previewUrl = `file://${path.join(this.outputPath, 'preview.html')}`;
+        await Harvester.init();
+
+        // 已完成的截圖群組快取（同一 screenshotGroup 只截一次）
+        const screenshotGroupCache = {};
+
+        for (const slideData of manifest.slides) {
+            const slide = pres.addSlide();
+            console.log(`\n📋 [Engine] 第 ${slideData.slideIdx + 1} 頁：${slideData.slideName || ''}`);
+
+            // [V3.1] 預先收集本頁的 SLIDE_BG_COLOR，供 harvestAtmosphereGroup 使用
+            const slideBgColor = (slideData.elements.find(e => e.renderAs === 'SLIDE_BG_COLOR')?.color || 'FFFFFF').replace('#', '');
+
+            for (const elem of slideData.elements) {
+                switch (elem.renderAs) {
+
+                    // ── 投影片底色 ──────────────────────────────────
+                    case 'SLIDE_BG_COLOR':
+                        slide.background = { color: (elem.color || '000000').replace('#', '') };
+                        console.log(`  [BG]  ${elem.id} → slide.background #${elem.color}`);
+                        break;
+
+                    // ── 氛圍層群組截圖（一組共用一張）──────────────
+                    case 'SCREENSHOT_ATMOSPHERE': {
+                        const group = elem.screenshotGroup;
+                        if (!group) { console.warn(`  [WARN] ${elem.id} 缺少 screenshotGroup`); break; }
+
+                        if (!screenshotGroupCache[group]) {
+                            // 第一個觸發截圖的元素，負責執行並放置圖片
+                            if (!elem.atmosphereIds || elem.atmosphereIds.length === 0) break;
+                            const bgPath = path.join(this.tempDir, `${group}.png`);
+                            console.log(`  [ATM] 截圖氛圍群組 "${group}" (bg=#${slideBgColor}, ${elem.atmosphereIds.length} 個元素)...`);
+                            const ok = await Harvester.harvestAtmosphereGroup(
+                                previewUrl, slideData.slideIdx, elem.atmosphereIds, bgPath, slideBgColor
+                            );
+                            if (ok) {
+                                slide.addImage({ path: bgPath, x: 0, y: 0, w: W_IN, h: H_IN });
+                                screenshotGroupCache[group] = bgPath;
+                                console.log(`  [ATM] ✅ ${group} 截圖完成`);
+                            } else {
+                                console.warn(`  [ATM] ❌ ${group} 截圖失敗`);
+                            }
+                        } else {
+                            // 後續元素：群組已截圖，跳過
+                            console.log(`  [ATM] ⏭️  ${elem.id} 已由群組 ${group} 涵蓋`);
+                        }
+                        break;
+                    }
+
+                    // ── 單一元素精確截圖 ─────────────────────────────
+                    case 'SCREENSHOT_SINGLE': {
+                        const o = elem.ooxml || {};
+                        const elemPath = path.join(this.tempDir, `${elem.id}.png`);
+                        console.log(`  [SGL] 單元素截圖: ${elem.id}`);
+                        const ok = await Harvester.harvestSingleElement(
+                            previewUrl, slideData.slideIdx, elem.id, o, elemPath
+                        );
+                        if (ok) {
+                            slide.addImage({
+                                path: elemPath,
+                                x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
+                                w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
+                            });
+                            console.log(`  [SGL] ✅ ${elem.id}`);
+                        }
+                        break;
+                    }
+
+                    // ── OOXML 原生形狀 ───────────────────────────────
+                    case 'OOXML_SHAPE': {
+                        const o = elem.ooxml || {};
+                        const shapeKey = SHAPE_MAP[o.shapeType] || 'rect';
+                        
+                        // [V3.1] 主動解析 style 字串中的進階屬性 (陰影、圓角、透明色)
+                        const parsed = this._parseCssToShape(o.style || '', o);
+                        
+                        const shapeOpts = {
+                            x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
+                            w: toInX(o.w_px || 100), h: toInY(o.h_px || 100),
+                            ...parsed // 覆蓋解析出的屬性 (fill, line, rectRadius, shadow)
+                        };
+
+                        // 1. 繪製主體
+                        slide.addShape(pres.ShapeType[shapeKey] || pres.ShapeType.rect, shapeOpts);
+
+                        // 2. [V3.1] 處理單邊邊框拆解 (矩形 + 線條)
+                        if (parsed.borderSides) {
+                            Object.entries(parsed.borderSides).forEach(([side, lineOpt]) => {
+                                const lineShape = {
+                                    line: lineOpt,
+                                    x: shapeOpts.x, y: shapeOpts.y,
+                                    w: shapeOpts.w, h: shapeOpts.h
+                                };
+                                // 調整線條座標使其僅顯示在該側
+                                if (side === 'left')   { lineShape.w = 0.01; }
+                                if (side === 'right')  { lineShape.x += shapeOpts.w; lineShape.w = 0.01; }
+                                if (side === 'top')    { lineShape.h = 0.01; }
+                                if (side === 'bottom') { lineShape.y += shapeOpts.h; lineShape.h = 0.01; }
+                                
+                                slide.addShape(pres.ShapeType.line, lineShape);
+                            });
+                        }
+
+                        console.log(`  [SHP] ${elem.id} → ${shapeKey} fill:#${shapeOpts.fill?.color || 'N/A'} shadow:${!!shapeOpts.shadow}`);
+                        break;
+                    }
+
+                    // ── OOXML 原生文字 ───────────────────────────────
+                    case 'OOXML_TEXT': {
+                        const t = elem.ooxml || {};
+                        const content = String(t.content || '');
+                        const lines = content.split('\n');
+                        const blocks = lines.map((l, i) => ({
+                            text: l, options: { breakLine: i < lines.length - 1 }
+                        }));
+                        const numLines = lines.length;
+                        const lineH = t.lineHeight || 1.2;
+                        const minH = (t.fontSize_px || 24) * numLines * lineH * 1.4;
+                        const effectiveH = Math.max(t.h_px || 60, minH);
+
+                        const textOpts = {
+                            x: toInX(t.x_px || 0), y: toInY(t.y_px || 0),
+                            w: toInX(t.w_px || 400), h: toInY(effectiveH),
+                            fontSize: toPt(t.fontSize_px || 24),
+                            color: (t.color || 'FFFFFF').replace('#', ''),
+                            fontFace: t.fontFace || 'Microsoft JhengHei',
+                            align: t.align || 'left',
+                            bold: t.bold || false,
+                            valign: 'top', wrap: true, margin: 0,
+                            lineSpacingMultiple: lineH,
+                            paraSpaceAfter: 0, paraSpaceBefore: 0,
+                        };
+
+                        // [NEW] 文字透明度支援
+                        if (t.transparency !== undefined) {
+                            textOpts.transparency = t.transparency;
+                        }
+
+                        slide.addText(blocks, textOpts);
+                        console.log(`  [TXT] ${elem.id} → "${content.slice(0,20)}..." (transp:${t.transparency || 0}%)`);
+                        break;
+                    }
+
+                    // ── 嵌入圖片 ─────────────────────────────────────
+                    case 'OOXML_IMAGE': {
+                        const o = elem.ooxml || {};
+                        slide.addImage({
+                            path: o.path,
+                            x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
+                            w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
+                        });
+                        console.log(`  [IMG] ${elem.id}`);
+                        break;
+                    }
+
+                    // ── 跳過 ─────────────────────────────────────────
+                    case 'SKIP':
+                        console.log(`  [SKP] ${elem.id} → 跳過`);
+                        break;
+
+                    default:
+                        console.warn(`  [WARN] 未知 renderAs: ${elem.renderAs}，元素: ${elem.id}`);
+                }
+            }
         }
 
-        if (item.text) {
-            const isChinese = /[\u4e00-\u9fa5]/.test(item.text);
-            const safeW = Math.min(10 - opts.x, opts.w);
-            const safeH = Math.min(5.625 - opts.y, opts.h);
+        const finalPath = path.join(this.outputPath, outputFileName);
+        await pres.writeFile({ fileName: finalPath });
+        console.log(`\n✅ [Engine V3.0] 編譯完成: ${finalPath}`);
+        await Harvester.close();
+        return finalPath;
+    }
 
-            const textOpts = {
-                x: opts.x, 
-                y: opts.y, 
-                w: safeW, 
-                h: safeH,
-                fontSize: item.fontSize * this.UNIT_SCALE,
-                color: textInfo.hex,
-                fontFace: isChinese ? 'Microsoft JhengHei' : 'Calibri',
-                align: item.textAlign,
-                bold: parseInt(item.fontWeight) > 400 || item.fontWeight === 'bold',
-                fill: null, 
-                line: null,
-                valign: 'middle',
-                shrinkText: true,
-                wrap: true
-            };
-            slide.addText(item.text, textOpts);
+    /**
+     * [V2.6 保留，向下相容] 自動判斷模式編譯
+     * @deprecated 建議改用 compileManifest() + AI GATE 2.5
+     */
+    async compile(dataList, outputFileName = 'presentation.pptx') {
+        const pres = new PptxGenJS();
+        // [V2.6] OOXML DB 標準 16:9 = 13.33 × 7.5 inches = LAYOUT_WIDE
+        // 換算: x_in = px × 13.33/1920, y_in = px × 7.5/1080
+        // 字體: fontSize_pt = px × 7.5 × 72 / 1080 = px × 0.5
+        pres.layout = 'LAYOUT_WIDE';
+
+        // [V2.6] 換算函式（基於 OOXML DB slide_size_config.md：cx=12192000 EMU = 13.33"）
+        const W_IN = 13.33, H_IN = 7.5, W_PX = 1920, H_PX = 1080;
+        const toInX = (px) => Math.round(px * W_IN / W_PX * 10000) / 10000;
+        const toInY = (px) => Math.round(px * H_IN / H_PX * 10000) / 10000;
+        // 字體換算驗證: 160px → 80pt (hero大標), 40px → 20pt (內文) ✓
+        const toPt = (px) => Math.max(8, Math.round(px * H_IN * 72 / H_PX)); // = px × 0.5
+
+        console.log(`🏗️ [Engine] 開始全量編譯 (V2.6 OOXML-Native Mode)...`);
+        console.log(`   Layout: LAYOUT_WIDE (${W_IN}" × ${H_IN}"), fontSize = px × 0.5`);
+
+        // [V2.6] 每次編譯自動清除快取
+        if (fs.existsSync(this.tempDir)) {
+            const oldFiles = fs.readdirSync(this.tempDir).filter(f => f.endsWith('.png'));
+            oldFiles.forEach(f => fs.unlinkSync(path.join(this.tempDir, f)));
+            console.log(`🗑️  [Engine] 清除 temp_harvest 快取 (${oldFiles.length} 檔)`);
         }
-      }
-    }
-    const outputPath = path.join(this.projectPath, 'outputs', 'ppt-master_V17_6_UNIVERSAL.pptx');
-    await this.pptx.writeFile({ fileName: outputPath });
-    console.log(`✅ [COMPLETE] V17.6 產出成功: ${outputPath}`);
-    return outputPath;
-  }
-}
 
-async function run() {
-    const isPreview = process.argv.includes('--preview');
-    const isCompile = process.argv.includes('--compile');
-    const isSOP = isPreview || isCompile;
+        const previewUrl = `file://${path.join(this.outputPath, 'preview.html')}`;
+        await Harvester.init();
 
-    const rootPath = path.resolve(__dirname, '../../..');
-    
-    // 取得路徑參數 (排除 flag)
-    const pathArg = process.argv.find(arg => !arg.startsWith('--') && arg !== process.argv[0] && !arg.endsWith('engine.js'));
-    let targetPath = pathArg ? path.resolve(pathArg) : null;
-    
-    if (!targetPath) {
-        targetPath = fs.existsSync(path.join(rootPath, 'ppt-master')) ? path.join(rootPath, 'ppt-master') : rootPath;
-    }
+        for (let slideIdx = 0; slideIdx < dataList.length; slideIdx++) {
+            const data = dataList[slideIdx];
+            const slide = pres.addSlide();
+            const sortedItems = (data.items || []).sort((a, b) => (a.layer || 0) - (b.layer || 0));
 
-    console.log(`📂 [ENGINE] 正在掃描專案目錄: ${targetPath}`);
-    const engine = new Engine(targetPath);
-    const Renderer = require('./core/renderer');
-    const slidesDir = path.join(targetPath, 'slides');
-    if (!fs.existsSync(slidesDir)) fs.mkdirSync(slidesDir, { recursive: true });
-    const slideFiles = fs.readdirSync(slidesDir).filter(f => f.endsWith('.js')).sort();
-    
-    if (slideFiles.length === 0) {
-        console.warn(`\n⚠️  [PROCESS ALERT] 偵測到 slides/ 資料夾為空！`);
-        console.warn(`👉 這代表您尚未將 [GATE 1] 的提案內容轉化為繪圖代碼。`);
-        console.warn(`👉 請先讓 AI 產出實體 JS 檔案至 ${slidesDir} 後，再進行預覽。\n`);
-    }
+            // =============================================
+            // [V2.6] 背景層：智能分流
+            //   純色矩形 (solidFill only) → OOXML 原生 addShape
+            //   複雜元素 (gradient/blur/shadow) → 整頁截圖
+            // =============================================
+            const complexItems = sortedItems.filter(it => it.isComplex === true);
+            const hasComplex = complexItems.length > 0;
 
-    const rawDataList = { slides: [] };
-    for (const file of slideFiles) {
+            if (hasComplex) {
+                console.log(`🖼️  [Engine] 第 ${slideIdx + 1} 頁：截整頁背景圖 (${complexItems.length} 個複雜元素)...`);
+                const bgPath = path.join(this.tempDir, `bg_slide_${slideIdx + 1}.png`);
+                const harvested = await Harvester.harvestSlideBackground(previewUrl, slideIdx, bgPath);
+                if (harvested) {
+                    slide.addImage({ path: bgPath, x: 0, y: 0, w: W_IN, h: H_IN });
+                    console.log(`✅ 第 ${slideIdx + 1} 頁背景截圖 OK`);
+                }
+            } else {
+                slide.background = { color: (data.theme?.bg || 'FFFFFF').replace('#', '') };
+            }
 
-        const filePath = path.join(targetPath, 'slides', file);
-        delete require.cache[require.resolve(filePath)];
-        const slideModule = require(filePath);
-        const renderer = new Renderer({}, { name: file });
-        if (slideModule.fillSlide) slideModule.fillSlide(renderer);
-        rawDataList.slides.push({ 
-            name: file, 
-            theme: { bg: renderer.theme.bg }, 
-            buffer: renderer.getSortedBuffer() 
-        });
-    }
+            // =============================================
+            // [V2.6] Native Shape Layer: isComplex===false shapes
+            //   White rounded rect -> addShape(roundRect)
+            //   Solid color rect   -> addShape(rect)
+            //   Border/line        -> addShape + line
+            // =============================================
+            const nativeShapes = sortedItems.filter(
+                it => it.type === 'shape' && it.isComplex === false
+            );
+            for (const item of nativeShapes) {
+                const opt = item.options || {};
+                const style = opt.style || '';
+                if (!style) continue;
 
-    if (isCompile) {
-        // [GATE 3] 物理編譯：強制執行收割以確保資產完整
-        console.log(`🚀 [ENGINE] 進入 GATE 3: 執行物理編譯 (含資產收割)...`);
-        const truthSlides = await engine.harvest(rawDataList);
-        await engine.compile(truthSlides);
-        return;
-    }
+                const sp = this._parseCssToShape(style, opt);
+                if (!sp.fill && !sp.line) continue;
 
+                const useRounded = !!sp.rectRadius;
+                const shapeKey = useRounded ? 'ROUNDED_RECTANGLE' : 'RECTANGLE';
+                console.log(`  [] Native shape: ${item.id} (${shapeKey}, #${sp.fill?.color || 'none'})`);
 
-    if (isPreview) {
-        // [GATE 2] 網頁預覽：啟動 Server 並保持運行
-        console.log(`📡 [ENGINE] 進入 GATE 2: 啟動預覽服務...`);
-        const outputsDir = path.join(targetPath, 'outputs');
-        if (!fs.existsSync(outputsDir)) fs.mkdirSync(outputsDir, { recursive: true });
+                const shapeOpts = {
+                    x: toInX(opt.x || 0),
+                    y: toInY(opt.y || 0),
+                    w: toInX(opt.w || 100),
+                    h: toInY(opt.h || 100),
+                    fill: sp.fill || { color: 'FFFFFF' },
+                };
+                if (sp.line) shapeOpts.line = sp.line;
+                if (useRounded) shapeOpts.rectRadius = sp.rectRadius;
 
-        const templatePath = path.join(__dirname, 'lib', 'canvas.template.html');
-        let html = fs.readFileSync(templatePath, 'utf-8');
-        html = html.replace('{{SLIDE_DATA}}', JSON.stringify(rawDataList));
+                slide.addShape(
+                    pres.ShapeType[shapeKey] || pres.ShapeType.RECTANGLE,
+                    shapeOpts
+                );
+            }
+
+            // =============================================
+            // [V2.6] Text Layer
+            const textItems = sortedItems.filter(it => it.type === 'text');
+
+            for (const item of textItems) {
+                const opt = item.options || {};
+                const content = String(item.content || '').trim();
+                if (!content) continue;
+
+                // [V2.6] CJK-aware 字體—中文強制 JhengHei，Latin 才用 customStyle 字體
+                const fontFace = this._getEffectiveFontFace(
+                    content,
+                    opt.style || opt.customStyle || '',
+                    opt.fontFace || ''
+                );
+                const fontSizePt = toPt(opt.fontSize || 24);
+
+                // [V2.6] opacity 混合（水印文字效果）
+                let colorHex = (opt.color || '0F172A').replace('#', '');
+                const { opacity } = this._parseCustomStyle(opt.style || opt.customStyle || '');
+                if (opacity < 0.99) colorHex = this._blendToWhite(colorHex, opacity);
+
+                // 文字框高度：保證多行文字不截斷
+                const numLines = (content.match(/\n/g) || []).length + 1;
+                const lineHeight = parseFloat(opt.lineHeight || '1.2');
+                const estimatedMinH = (opt.fontSize || 24) * numLines * lineHeight * 1.4;
+                const effectiveH = Math.max(opt.h || 100, estimatedMinH);
+
+                // 換行符轉 pptxgenjs 格式
+                const lines = content.split('\n');
+                const textBlocks = lines.map((line, idx) => ({
+                    text: line,
+                    options: { breakLine: idx < lines.length - 1 }
+                }));
+
+                slide.addText(textBlocks, {
+                    x: toInX(opt.x || 0),
+                    y: toInY(opt.y || 0),
+                    w: toInX(opt.w || 400),
+                    h: toInY(effectiveH),
+                    fontSize: fontSizePt,
+                    color: colorHex,
+                    fontFace: fontFace,
+                    align: opt.align || 'left',
+                    bold: opt.bold || false,
+                    valign: 'top',
+                    margin: 0,
+                    wrap: true,
+                    lineSpacingMultiple: lineHeight,
+                    paraSpaceAfter: 0,
+                    paraSpaceBefore: 0,
+                });
+            }
+        }
+
+        const finalPath = path.join(this.outputPath, outputFileName);
+        await pres.writeFile({ fileName: finalPath });
+        console.log(`✅ [Engine] 編譯完成: ${finalPath}`);
         
-        const previewPath = path.join(outputsDir, 'preview.html');
+        await Harvester.close();
+        return finalPath;
+    }
+
+    /**
+     * GATE 2: 生成 Web 預覽 (V2.3 AI Sovereign Preview)
+     */
+    async preview(dataList) {
+        console.log(`🌐 [Engine] 正在生成高品質 Web 預覽 (共 ${dataList.length} 頁)...`);
+        
+        const templatePath = path.join(__dirname, 'lib', 'canvas.template.html');
+        if (!fs.existsSync(templatePath)) {
+            throw new Error(`[Engine] 找不到預覽模板: ${templatePath}`);
+        }
+
+        let html = fs.readFileSync(templatePath, 'utf8');
+        
+        // 注入數據清單
+        const sessionData = JSON.stringify(dataList);
+        html = html.replace('// [[INJECT_DATA_HERE]]', `window.DATA = { slides: ${sessionData} };`);
+        
+        const previewPath = path.join(this.outputPath, 'preview.html');
         fs.writeFileSync(previewPath, html);
         
-        const server = await engine.startServer();
-        const port = server.address().port;
-        console.log(`\n✅ [PREVIEW READY] 請在瀏覽器開啟以下網址進行校閱：`);
-        console.log(`👉 http://127.0.0.1:${port}/outputs/preview.html`);
-        console.log(`👉 點擊網頁中的「LOCK SNAPSHOT」後再執行 --compile\n`);
-        return; // Server 不會自動關閉
+        console.log(`✅ [Engine] 預覽生成成功: ${previewPath}`);
+        return previewPath;
     }
 
-
-    // 預設行為 (自動化全流)：僅供快速測試，不符合正式 SOP
-    console.warn(`⚠️ [SOP WARNING] 偵測到傳統執行流，建議使用 --preview 與 --compile 分段執行。`);
-    const truthSlides = await engine.harvest(rawDataList);
-    await engine.compile(truthSlides);
 }
 
+const _engine = new Engine();
+module.exports = _engine;
 
-if (require.main === module) run().catch(console.error);
-module.exports = Engine;
+// ─── CLI 主程式入口 ───────────────────────────────────────────────
+// 使用方式:
+//   node engine.js --manifest [projectPath] [outputFileName]
+//   node engine.js --preview  [slidePath]
+//   node engine.js --compile  [slidePath]   (舊版，向下相容)
+if (require.main === module) {
+    const args = process.argv.slice(2);
+    const cmd = args[0];
+    const target = args[1];
+    const outName = args[2] || 'presentation.pptx';
+
+    if (!cmd || !target) {
+        console.log('使用方式:');
+        console.log('  node engine.js --manifest [projectPath] [outputFileName]');
+        console.log('  node engine.js --preview  [slidePath]');
+        console.log('  node engine.js --compile  [slidePath]');
+        process.exit(1);
+    }
+
+    (async () => {
+        try {
+            if (cmd === '--manifest') {
+                // V3.0：AI manifest 驅動模式
+                const projectPath = path.resolve(target);
+                const manifestPath = path.join(projectPath, 'outputs', 'render_manifest.json');
+                if (!fs.existsSync(manifestPath)) {
+                    console.error(`❌ 找不到 render_manifest.json: ${manifestPath}`);
+                    console.error('  請先完成 GATE 2.5（AI 決策），生成 manifest 後再執行。');
+                    process.exit(1);
+                }
+                await _engine.init(projectPath);
+                const outPath = await _engine.compileManifest(manifestPath, outName);
+                console.log(`\n🎉 完成！輸出檔案：${outPath}`);
+
+            } else if (cmd === '--preview') {
+                // 預覽模式（需要 slide JS 提供 dataList）
+                const slidePath = path.resolve(target);
+                const projectPath = path.dirname(slidePath);
+                await _engine.init(projectPath);
+                const slide = require(slidePath);
+                const Renderer = require('./core/renderer');
+                const renderer = new Renderer();
+                if (typeof slide.fillSlide === 'function') slide.fillSlide(renderer);
+                const slideData = renderer.finalize();
+                await _engine.preview([slideData]);
+                console.log(`\n🌐 預覽已生成，請開啟 outputs/preview.html`);
+
+            } else if (cmd === '--compile') {
+                // 舊版自動判斷模式（向下相容）
+                const slidePath = path.resolve(target);
+                const projectPath = path.dirname(slidePath);
+                await _engine.init(projectPath);
+                const slide = require(slidePath);
+                const Renderer = require('./core/renderer');
+                const renderer = new Renderer();
+                if (typeof slide.fillSlide === 'function') slide.fillSlide(renderer);
+                const slideData = renderer.finalize();
+                await _engine.compile([slideData], outName);
+
+            } else {
+                console.error(`❌ 未知命令: ${cmd}`);
+                process.exit(1);
+            }
+        } catch (err) {
+            console.error(`❌ 執行失敗:`, err.message);
+            console.error(err.stack);
+            process.exit(1);
+        }
+    })();
+}

@@ -7,7 +7,7 @@ const path = require('path');
  */
 class BlueprintManager {
     constructor() {
-        this.dbPath = path.resolve(__dirname, '../.legacy/template_coordinates_db.json');
+        this.dbPath = path.resolve(__dirname, '../references/blueprint_db/template_coordinates_db.json');
         this.cache = null;
         this.indexedDb = new Map(); // key: "T{count}-P{count}", value: Array of slides
     }
