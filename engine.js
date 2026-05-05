@@ -289,22 +289,15 @@ class Engine {
                         if (!group) { console.warn(`  [WARN] ${elem.id} 缺少 screenshotGroup`); break; }
 
                         if (!screenshotGroupCache[group]) {
-                            // 第一個觸發截圖的元素，負責執行並放置圖片
-                            if (!elem.atmosphereIds || elem.atmosphereIds.length === 0) break;
-                            const bgPath = path.join(this.tempDir, `${group}.png`);
-                            console.log(`  [ATM] 截圖氛圍群組 "${group}" (bg=#${slideBgColor}, ${elem.atmosphereIds.length} 個元素)...`);
-                            const ok = await Harvester.harvestAtmosphereGroup(
-                                previewUrl, slideData.slideIdx, elem.atmosphereIds, bgPath, slideBgColor
-                            );
-                            if (ok) {
-                                slide.addImage({ path: bgPath, x: 0, y: 0, w: W_IN, h: H_IN });
-                                screenshotGroupCache[group] = bgPath;
-                                console.log(`  [ATM] ✅ ${group} 截圖完成`);
+                            const assetPath = path.join(this.outputPath, 'assets', `${group}.png`);
+                            if (fs.existsSync(assetPath)) {
+                                slide.addImage({ path: assetPath, x: 0, y: 0, w: W_IN, h: H_IN });
+                                screenshotGroupCache[group] = assetPath;
+                                console.log(`  [ATM] ✅ 使用預截資產: ${group}.png`);
                             } else {
-                                console.warn(`  [ATM] ❌ ${group} 截圖失敗`);
+                                console.warn(`  [ATM] ❌ 找不到預截資產: ${assetPath}`);
                             }
                         } else {
-                            // 後續元素：群組已截圖，跳過
                             console.log(`  [ATM] ⏭️  ${elem.id} 已由群組 ${group} 涵蓋`);
                         }
                         break;
@@ -313,18 +306,16 @@ class Engine {
                     // ── 單一元素精確截圖 ─────────────────────────────
                     case 'SCREENSHOT_SINGLE': {
                         const o = elem.ooxml || {};
-                        const elemPath = path.join(this.tempDir, `${elem.id}.png`);
-                        console.log(`  [SGL] 單元素截圖: ${elem.id}`);
-                        const ok = await Harvester.harvestSingleElement(
-                            previewUrl, slideData.slideIdx, elem.id, o, elemPath
-                        );
-                        if (ok) {
+                        const assetPath = path.join(this.outputPath, 'assets', `${elem.id}.png`);
+                        if (fs.existsSync(assetPath)) {
                             slide.addImage({
-                                path: elemPath,
+                                path: assetPath,
                                 x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
                                 w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
                             });
-                            console.log(`  [SGL] ✅ ${elem.id}`);
+                            console.log(`  [SGL] ✅ 使用預截資產: ${elem.id}.png`);
+                        } else {
+                            console.warn(`  [SGL] ❌ 找不到預截資產: ${assetPath}`);
                         }
                         break;
                     }
@@ -432,6 +423,192 @@ class Engine {
         console.log(`\n✅ [Engine V3.0] 編譯完成: ${finalPath}`);
         await Harvester.close();
         return finalPath;
+    }
+
+    /**
+     * [V3.5.1] GATE 2: 原子化資產捕捉 (Atomic Asset Capture)
+     * 為每個資產建立獨立沙盒環境，確保無污染渲染。
+     */
+    async captureAssets(manifestPath) {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        console.log(`📸 [Engine V3.5.1] 開始原子化資產捕捉 (${manifest.slides.length} 頁)...`);
+        
+        const assetDir = path.join(this.outputPath, 'assets');
+        const tempDir = path.join(this.outputPath, 'temp');
+        if (!fs.existsSync(assetDir)) fs.mkdirSync(assetDir, { recursive: true });
+        if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+
+        await Harvester.init();
+        const screenshotGroupCache = {};
+
+        for (const slideData of manifest.slides) {
+            const slideBgColor = (slideData.elements.find(e => e.renderAs === 'SLIDE_BG_COLOR')?.color || 'FFFFFF').replace('#', '');
+            
+            for (const elem of slideData.elements) {
+                if (elem.renderAs === 'SCREENSHOT_ATMOSPHERE' || elem.renderAs === 'SCREENSHOT_SINGLE') {
+                    const assetId = elem.screenshotGroup || elem.id;
+                    if (screenshotGroupCache[assetId]) continue;
+
+                    console.log(`  [SANDBOX] 正在準備資產: ${assetId}...`);
+                    const sandboxPath = this.generateAssetSandbox(elem, slideBgColor, tempDir);
+                    const outputPath = path.join(assetDir, `${assetId}.png`);
+
+                    // 執行真空捕捉
+                    await Harvester.harvestSingleElement(`file://${sandboxPath}`, '#canvas', outputPath);
+                    
+                    screenshotGroupCache[assetId] = outputPath;
+                }
+            }
+        }
+        await Harvester.close();
+        console.log(`✅ [Engine V3.5.1] 所有資產已原子化捕捉完成，存放於: ${assetDir}`);
+    }
+
+    /**
+     * [V3.5.1] 生成原子資產沙盒 HTML
+     */
+    generateAssetSandbox(elem, bgColor, tempDir) {
+        const assetId = elem.screenshotGroup || elem.id;
+        const htmlPath = path.join(tempDir, `sandbox_${assetId}.html`);
+        
+        const htmlContent = `
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body { 
+            margin: 0; padding: 0; 
+            background: transparent !important; 
+            overflow: hidden; 
+            width: 1920px; height: 1080px; 
+        }
+        #canvas { 
+            width: 1920px; height: 1080px; 
+            position: relative; 
+            overflow: hidden; 
+            background: transparent;
+        }
+        ${elem.css || ''}
+    </style>
+</head>
+<body>
+    <div id="canvas">
+        ${elem.html || `<div id="${elem.id}" class="${elem.class || ''}">${elem.content || ''}</div>`}
+    </div>
+</body>
+</html>`;
+
+        fs.writeFileSync(htmlPath, htmlContent);
+        return htmlPath;
+    }
+
+    /**
+     * [V3.5.1] GATE 2.5: 佈局審核模式 (Layout Audit - Composite)
+     * 使用已收割的實體 PNG 資產進行最終合成預覽，供 AI 自我修正。
+     */
+    async auditLayout(manifestPath) {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        console.log(`🔍 [Engine V3.5.1] 開始實體資產合成審核 (${manifest.slides.length} 頁)...`);
+        
+        const auditDir = path.join(this.outputPath, 'audits');
+        const tempDir = path.join(this.outputPath, 'temp');
+        if (!fs.existsSync(auditDir)) fs.mkdirSync(auditDir, { recursive: true });
+
+        await Harvester.init();
+        for (const slideData of manifest.slides) {
+            console.log(`  [COMPOSITE] 正在合成第 ${slideData.slideIdx + 1} 頁...`);
+            
+            const auditSandboxPath = path.join(tempDir, `audit_slide_${slideData.slideIdx + 1}.html`);
+            const auditContent = this.generateAuditSandbox(slideData, tempDir);
+            fs.writeFileSync(auditSandboxPath, auditContent);
+
+            const auditOutputPath = path.join(auditDir, `audit_slide_${slideData.slideIdx + 1}.png`);
+            await Harvester.harvestSingleElement(`file://${auditSandboxPath}`, '#canvas', auditOutputPath);
+        }
+        await Harvester.close();
+        console.log(`✅ [Engine V3.5.1] 合成審核圖已完成，存放於: ${auditDir}`);
+    }
+
+    /**
+     * 生成審核用沙盒 HTML (V3.5.2 增強版：包含原生文字與形狀)
+     */
+    generateAuditSandbox(slideData, tempDir) {
+        // 1. 處理背景色
+        const bgElem = slideData.elements.find(e => e.renderAs === 'SLIDE_BG_COLOR');
+        const bgColor = bgElem ? (bgElem.color || '#000000') : '#000000';
+
+        // 2. 處理 Web 資產 (PNG)
+        const assetElements = slideData.elements.filter(e => e.renderAs === 'SCREENSHOT_ATMOSPHERE' || e.renderAs === 'SCREENSHOT_SINGLE');
+        const assetHtml = assetElements.map(e => {
+            const assetId = e.screenshotGroup || e.id;
+            const assetPath = `../assets/${assetId}.png`;
+            const o = e.ooxml || {};
+            return `<img src="${assetPath}" style="position:absolute; left:${o.x_px || 0}px; top:${o.y_px || 0}px; width:${o.w_px || 1920}px; height:${o.h_px || 1080}px; z-index:${e.zIndex || 0};">`;
+        }).join('\n');
+
+        // 3. 處理原生文字 (OOXML_TEXT)
+        const textElements = slideData.elements.filter(e => e.renderAs === 'OOXML_TEXT');
+        const textHtml = textElements.map(e => {
+            const t = e.ooxml || {};
+            const style = `
+                position: absolute; 
+                left: ${t.x_px || 0}px; top: ${t.y_px || 0}px; 
+                width: ${t.w_px || 400}px; height: auto;
+                font-size: ${t.fontSize_px || 24}px;
+                color: ${t.color || '#FFFFFF'};
+                font-family: 'Microsoft JhengHei', sans-serif;
+                font-weight: ${t.bold ? 'bold' : 'normal'};
+                text-align: ${t.align || 'left'};
+                line-height: ${t.lineHeight || 1.2};
+                z-index: ${e.zIndex || 1000};
+                white-space: pre-wrap;
+                word-wrap: break-word;
+                opacity: ${t.transparency !== undefined ? (100 - t.transparency) / 100 : 1};
+            `;
+            return `<div style="${style.replace(/\n/g, '')}">${t.content || ''}</div>`;
+        }).join('\n');
+
+        // 4. 處理原生形狀 (OOXML_SHAPE)
+        const shapeElements = slideData.elements.filter(e => e.renderAs === 'OOXML_SHAPE');
+        const shapeHtml = shapeElements.map(e => {
+            const o = e.ooxml || {};
+            // 簡易模擬形狀（主要用於佈局檢查）
+            const style = `
+                position: absolute; 
+                left: ${o.x_px || 0}px; top: ${o.y_px || 0}px; 
+                width: ${o.w_px || 100}px; height: ${o.h_px || 100}px;
+                z-index: ${e.zIndex || 500};
+                ${o.style || ''}
+            `;
+            return `<div style="${style.replace(/\n/g, '')}"></div>`;
+        }).join('\n');
+
+        return `
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body { margin: 0; background: ${bgColor}; overflow: hidden; width: 1920px; height: 1080px; }
+        #canvas { width: 1920px; height: 1080px; position: relative; background: ${bgColor}; }
+        .audit-tag {
+            position: absolute; bottom: 20px; right: 20px;
+            background: rgba(0,0,0,0.5); color: #fff; padding: 5px 10px;
+            font-family: monospace; font-size: 12px; z-index: 9999;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas">
+        ${shapeHtml}
+        ${assetHtml}
+        ${textHtml}
+        <div class="audit-tag">V3.5.2 LAYOUT AUDIT | SLIDE ${slideData.slideIdx + 1}</div>
+    </div>
+</body>
+</html>`;
     }
 
     /**
@@ -653,17 +830,43 @@ if (require.main === module) {
                 const outPath = await _engine.compileManifest(manifestPath, outName);
                 console.log(`\n🎉 完成！輸出檔案：${outPath}`);
 
+            } else if (cmd === '--capture-assets') {
+                // V3.5：資產捕捉模式
+                const projectPath = path.resolve(target);
+                const manifestPath = path.join(projectPath, 'outputs', 'render_manifest.json');
+                await _engine.init(projectPath);
+                await _engine.captureAssets(manifestPath);
+
+            } else if (cmd === '--audit-layout') {
+                // V3.5：佈局審核模式
+                const projectPath = path.resolve(target);
+                const manifestPath = path.join(projectPath, 'outputs', 'render_manifest.json');
+                await _engine.init(projectPath);
+                await _engine.auditLayout(manifestPath);
+
             } else if (cmd === '--preview') {
-                // 預覽模式（需要 slide JS 提供 dataList）
+                // 預覽模式（支援單頁與多頁）
                 const slidePath = path.resolve(target);
                 const projectPath = path.dirname(slidePath);
                 await _engine.init(projectPath);
                 const slide = require(slidePath);
                 const Renderer = require('./core/renderer');
-                const renderer = new Renderer();
-                if (typeof slide.fillSlide === 'function') slide.fillSlide(renderer);
-                const slideData = renderer.finalize();
-                await _engine.preview([slideData]);
+                
+                let dataList = [];
+                if (typeof slide.getSlides === 'function') {
+                    console.log(`📦 [Engine] 偵測到多頁預覽數據，共 ${slide.getSlides().length} 頁`);
+                    slide.getSlides().forEach((d, i) => {
+                        const renderer = new Renderer();
+                        slide.fillSlide(renderer, d);
+                        dataList.push({ ...renderer.finalize(), name: `Slide ${i+1}` });
+                    });
+                } else if (typeof slide.fillSlide === 'function') {
+                    const renderer = new Renderer();
+                    slide.fillSlide(renderer);
+                    dataList.push(renderer.finalize());
+                }
+
+                await _engine.preview(dataList);
                 console.log(`\n🌐 預覽已生成，請開啟 outputs/preview.html`);
 
             } else if (cmd === '--compile') {
@@ -673,10 +876,23 @@ if (require.main === module) {
                 await _engine.init(projectPath);
                 const slide = require(slidePath);
                 const Renderer = require('./core/renderer');
-                const renderer = new Renderer();
-                if (typeof slide.fillSlide === 'function') slide.fillSlide(renderer);
-                const slideData = renderer.finalize();
-                await _engine.compile([slideData], outName);
+                
+                let dataList = [];
+                if (typeof slide.getSlides === 'function') {
+                    // [V2.2 Multi-Slide Patch]
+                    console.log(`📦 [Engine] 偵測到多頁數據，共 ${slide.getSlides().length} 頁`);
+                    slide.getSlides().forEach((d, i) => {
+                        const renderer = new Renderer();
+                        slide.fillSlide(renderer, d);
+                        dataList.push({ ...renderer.finalize(), name: `Slide ${i+1}` });
+                    });
+                } else if (typeof slide.fillSlide === 'function') {
+                    const renderer = new Renderer();
+                    slide.fillSlide(renderer);
+                    dataList.push(renderer.finalize());
+                }
+
+                await _engine.compile(dataList, outName);
 
             } else {
                 console.error(`❌ 未知命令: ${cmd}`);

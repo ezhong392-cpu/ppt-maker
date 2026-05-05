@@ -57,7 +57,9 @@
 | `border-radius: 50%` 或有機形狀 + `blur` + `layer < 50` | [r2_atmosphere_blob.md](recipes/r2_atmosphere_blob.md) |
 | 矩形/圓角矩形 + 有填色 + 有明確定位 + `layer >= 50` | [r3_card_panel.md](recipes/r3_card_panel.md) |
 | 細長條、小型圓點、幾何線條裝飾 | [r4_accent_shape.md](recipes/r4_accent_shape.md) |
+| **具有陰影、光暈、柔邊等 PPT 基礎效果** | [**r7_effect_mapping.md**](recipes/r7_effect_mapping.md) |
 | 以上都不符合 | [r6_screenshot_triggers.md](recipes/r6_screenshot_triggers.md) |
+
 
 ---
 

@@ -1,3 +1,0 @@
-Error: EBUSY: resource busy or locked, open 'D:\project\ppt\ppt-master\outputs\ppt-master_V17_0_OOXML_FINAL.pptx'
-    at async open (node:internal/fs/promises:637:25)
-    at async writeFile (node:internal/fs/promises:1239:14)

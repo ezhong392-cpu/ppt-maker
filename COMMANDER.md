@@ -1,78 +1,60 @@
-# PPT-Master COMMANDER [V3.0 Sovereign Render Decision]
+# PPT-Master COMMANDER [V3.5 Asset-Centric SOP]
 
 ## 1. Multi-Gate Governance Protocol (SOP)
-任何 AI 在執行簡報生成任務時，必須嚴格遵守以下三個「物理斷點」，禁止跳躍執行。
+任何 AI 在執行簡報生成任務時，必須嚴格遵守以下四個「物理斷點」，禁止跳躍執行。
 
-### [GATE 1] 視覺意圖與提案門檻 (Design Intent Gate)
-- **要求產出**：提供 `presentation_content.md`，內容需包含：
-    - **視覺風格規範**：標示主題、配色、系統字體。
-    - **畫布平衡計畫 (Canvas Balancing)**：AI 必須根據內容分佈，提案裝飾層（氛圍、格線）的互補對位位置，營造平衡感。
-    - **美學裝飾層 (Decoration Layer)**：明確標註哪些物件將採「收割路徑 (Harvested)」以獲得高階視覺效果，哪些採「原生路徑 (Native)」以保留編輯權。
-- **門檻後續 (Mandatory)**：當使用者「Pass」後，AI 必須立即生成帶有 `renderer.renderAtmosphere` 的實體 JS。
+### [GATE 0] 視覺藍圖啟動門檻 (Blueprint Genesis Gate) 🆕
+- **核心任務**：為簡報建立視覺基準。
+- **行動**：調用 `generate_image` 生成核心頁面的 16:9 設計樣稿。
+- **要求產出**：樣稿存於 `scratch/blueprints/`，AI 必須對樣稿進行初次視覺審查。
+
+### [GATE 1] 視覺敘事與提案門檻 (Narrative Design Gate)
+- **要求產出**：提供詳盡的 `presentation_content.md`，內容必須包含：
+    - **整體美學定義**：說明簡報主題、視覺哲學與核心色系。
+    - **視覺解構清單 (Vision Deconstruction)**：參考 GATE 0 的藍圖，定義各裝飾物的幾何座標與材質參數。
+    - **渲染策略造冊 (Rendering Path Decision)**：針對每個元素決定畫法（Native vs. Web Asset）。
+    - **逐頁設計詳解 (Slide-by-Slide Spec)**：詳細描述畫布佈局、標題/內文風格、以及具體的裝飾圖案及其預期效果。
 - **停等行動**：AI 必須在對話中停下，等待使用者確認「Pass」。
 
+### [GATE 2] 資產造冊與捕捉門檻 (Asset Cataloging Gate)
+- **核心任務**：發揮 AI 編程能力，針對標記為 `Web Asset` 的元素撰寫 HTML/CSS/Canvas 代碼。
+- **執行命令**：`node engine.js --capture-assets`
+- **物理產出**：
+    1. `outputs/assets/`：16:9 透明去背 PNG 資產。
+    2. AI 複核：讀取 PNG 確保透明度與邊界正確。
 
-### [GATE 2] 網頁預覽與狀態鎖定門檻 (Web Preview & State Lock Gate)
-- **要求產出**：執行 `node engine.js --preview [path]` 生成網頁預覽。
-- **物理路徑限制**：預覽文件應僅生成於 `[project_path]/outputs/preview.html`。
-- **Alpha 完整性複核 (Alpha Audit)**：AI 助理在請求進入下一階段前，必須確認：
-    1. **透明度宣告**：是否已確認複雜裝飾物件在 Web 預覽中背景為真透明？
-    2. **編輯權宣告**：是否已確認所有 text 物件接帶有 `data-native="true"` 標記？
-    3. **座標查驗**：確認所有物件是否完整對齊系統預設之 8pt Grid 與 192 DPI 常數？
-- **狀態鎖定 (State Lock)**：使用者在瀏覽器完成視覺校閱後，點擊「LOCK SNAPSHOT」以鎖定佈局，AI 始得進入 GATE 3。
+### [GATE 2.5] 視覺審核與自我修正門檻 (Visual Audit & Self-Correction) 🆕
+- **核心任務**：進行全頁佈局審核，確保「每一頁都是一幅畫」。
+- **執行命令**：`node engine.js --audit-layout`
+- **審核標準 (Audit v2)**：
+    1. **佈局檢查**：生成「帶有模擬文字層」的全頁預覽圖。
+    2. **對比度複核**：檢查文字與背景資產的對比度。
+    3. **重疊檢查**：確保裝飾資產不干擾內容，物件比例和諧。
+- **修正機制**：
+    - 若審核不通過，AI 必須修正 `render_manifest.json` 的座標或資產代碼。
+    - **重試限制**：上限為 **3 次**。
+    - **降級策略 (Fallback)**：若達重試上限，AI 必須切換為「安全模式」，簡化設計以確保產出。
 
-### [GATE 2.5] AI 渲染決策閘門 (Render Decision Gate) 🆕
-> **位置**：LOCK SNAPSHOT 後，COMPILE 前（必須執行，禁止跳過）
-
-**AI 必須執行以下步驟：**
-
-1. **逐元素審閱**：讀取 `outputs/preview.html` 的 `window.DATA.slides`，對每一個 item：
-   - 讀取 `item.type`、`item.options.style`、`item.layer`、`item.id`
-   - 開啟 `references/ooxml_db/AI_QUICK_LOOKUP.md` 執行路由
-   - 根據對應配方（r1–r6）決定 `renderAs` 與 OOXML 參數
-   - 找到 `evidence` 引用路徑（必填，代表有查過記錄）
-
-2. **寫入決策**：將所有元素決策寫入 `outputs/render_manifest.json`
-   - 格式見 `references/ooxml_db/recipes/` 各頁的 manifest 模板
-
-3. **產出摘要表**：向使用者展示如下格式的決策摘要：
-   ```
-   📋 GATE 2.5 渲染決策摘要
-   頁碼  ID                 renderAs              evidence
-   S1    atm_blob_0         OOXML_SHAPE           r2 → ellipse+shadow(blur:60)
-   S1    rect-card-1        OOXML_SHAPE           r3 → roundRect+fill
-   S1    txt-hero-title     OOXML_TEXT            r5 → always native
-   S1    bg-mesh            SCREENSHOT_ATMOSPHERE  r6 → radial-gradient 黑名單
-
-   OOXML 原生：3 個 ✅   截圖：1 個 📷   截圖率：25%
-   ```
-
-4. **等待確認**：使用者確認後才執行 GATE 3。
-
-### [GATE 3] 物理映射與編譯門檻 (Physical Mapping & Compile Gate)
-- **要求產出**：執行 `node engine.js --manifest [path]`（V3.0 新命令）。
-- **執行模式**：engine 讀取 `outputs/render_manifest.json`，照單執行，不做任何判斷。
-- **最終產出**：最終 PPTX 應存放於 `[project_path]/outputs/` 資料夾內。
+### [GATE 3] 實體編譯與交付門檻 (Physical Compile Gate)
+- **執行命令**：`node engine.js --manifest`
+- **最終產出**：生成最終 PPTX，存放於 `outputs/` 資料夾。
 
 ---
 
 ## 2. 嚴格行為準則 (The Hard Rules)
 
 ### 執行命令規範 (Execution Commands)
-- **預覽發布**：`node engine.js --preview [project_path]`
-- **AI 決策**：GATE 2.5（AI 查表 + 寫 manifest，不是 node 命令）
-- **最終編譯**：`node engine.js --manifest [project_path]`（V3.0 新）
-- **舊版編譯**：`node engine.js --compile [project_path]`（向下相容，不建議）
+- **資產捕捉**：`node engine.js --capture-assets`
+- **佈局審核**：`node engine.js --audit-layout`
+- **實體編譯**：`node engine.js --manifest`
 
-### 零核心複製原則 (Zero-Core Policy)
-- **嚴禁行為**：禁止在專案目錄下複製 `core/`, `lib/`, `node_modules/`, `engine.js`。
-- **正確做法**：專案目錄僅允許存放：`slides/`, `assets/`, `presentation_content.md`, `outputs/`。
+### 零背景污染原則 (Zero-Pollution Policy)
+- **資產捕捉**：必須強制使用 `omitBackground: true`，且代碼中最底層不可設定實色 `background-color`。
+- **文字原生**：內容文字永遠走 OOXML 路徑，嚴禁截入圖片中（除非是背景裝飾大字）。
 
-### 範本強制化
-- **規範**：預覽網頁必須套用 `ppt-master/lib/canvas.template.html`，嚴禁 AI 自創 HTML 結構。
+### 敘事連貫性守則
+- **視覺重心**：每一頁必須有一個引導觀眾的視覺焦點。
+- **層次深度**：善用層疊邏輯 (Layer 0-100+) 營造空間感。
 
 ---
-*Updated: 2026-04-15 | Registry: V3.0 SOVEREIGN-RENDER-DECISION*
-
-> **版本說明**：V3.0 將渲染決策主權從 JS（OOXML_Capacitor）交還給 AI（GATE 2.5），
-> 徹底解決方塊被截入背景、截圖比例過高、決策不可追溯等問題。
+*版本: V3.5.0 | 更新: 2026-04-23*
