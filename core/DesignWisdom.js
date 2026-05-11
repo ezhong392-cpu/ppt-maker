@@ -89,7 +89,7 @@ class DesignWisdom {
             return {
                 ...box,
                 role,
-                idealFontSize: this.calculateOptimalFontSize(box, role)
+                idealFontSize: this.calculateOptimalFontSize(box, role, shapes)
             };
         });
 
@@ -106,8 +106,11 @@ class DesignWisdom {
         }
 
         // --- [V2.1.31] 智慧碰撞求解器 (Iterative Collision Solver) ---
+        const pageType = this.getPageType(shapes);
+        const floors = pageType === 'TYPE_B' ? CONST.LAYOUT.FONT_FLOOR.TYPE_B : CONST.LAYOUT.FONT_FLOOR.TYPE_A;
+        
         const MAX_ITERATIONS = 5;
-        const MIN_FONT_SIZE = 16;
+        const MIN_FONT_SIZE = floors.BODY; // 動態設定碰撞下限
         let iteration = 0;
         let hasOverlap = true;
 
@@ -174,16 +177,39 @@ class DesignWisdom {
         };
     }
 
-    calculateOptimalFontSize(box, role) {
+    calculateOptimalFontSize(box, role, shapes = []) {
         const boxHeightPx = box.height * CONST.PHYSICAL.HEIGHT;
         const boxWidthPx = box.width * CONST.PHYSICAL.WIDTH;
         let fontSize = this.BASE_SIZE;
+        
         switch (role) {
             case 'TITLE': fontSize = Math.min(100, boxHeightPx * 0.55); break;
             case 'SUBTITLE': fontSize = Math.min(56, boxHeightPx * 0.45); break;
             default: fontSize = Math.min(36, boxHeightPx * 0.35, boxWidthPx * 0.15);
         }
-        return Math.max(16, Math.floor(fontSize));
+
+        // [V3.6] 頁面類型硬地板複核
+        const pageType = this.getPageType(shapes);
+        const floors = pageType === 'TYPE_B' ? CONST.LAYOUT.FONT_FLOOR.TYPE_B : CONST.LAYOUT.FONT_FLOOR.TYPE_A;
+        
+        const floor = role === 'TITLE' ? floors.TITLE : 
+                      role === 'SUBTITLE' ? floors.SUBTITLE : floors.BODY;
+        
+        return Math.max(floor, Math.floor(fontSize));
+    }
+
+    /**
+     * [V3.6] 頁面類型判定：文字主導 (Type A) 或 圖像主導 (Type B)
+     */
+    getPageType(shapes) {
+        if (!shapes) return 'TYPE_A';
+        const imgShapes = shapes.filter(s => s.type.includes('PICTURE') || s.type.includes('IMAGE'));
+        let totalImgArea = 0;
+        imgShapes.forEach(s => {
+            totalImgArea += (s.width * s.height);
+        });
+        
+        return totalImgArea >= CONST.LAYOUT.IMAGE_DOMINANT_THRESHOLD ? 'TYPE_B' : 'TYPE_A';
     }
 
     /**

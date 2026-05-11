@@ -1,0 +1,14 @@
+【Slide 6 - Blueprint】
+Type: Type A
+Layout: Discipline List
+---------------------------------------------------------
+|  [Layer 1: Clockwork Gears SVG]                       |
+|  [Layer 2: Mechanical Clock]  [TITLE: 工廠體系...]    |
+|       (Precise)               [BODY: 1844 規則...]    |
+|                               [BODY: 嚴禁交談...]     |
+|  [Layer 3: Red "On-Time" Border]                      |
+---------------------------------------------------------
+Rendering Paths:
+- Layer 1: svg_decoration
+- Layer 2: icon_asset (Clock)
+- Layer 3: ooxml_shape (Framing)

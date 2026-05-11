@@ -1,24 +1,24 @@
 name: ppt-master
-description: "極致簡報藝術 V3.5.0 (Asset-Centric Narrative)：從「模板套用」轉向「動態資產驅動」。將視覺與內容解耦，每一頁都是獨立藝術品，結合 AI 全自動佈局審核，達成 100% 視覺還原與原生可編輯性的完美平衡。"
+description: "極致簡報藝術 V4.0 (Vision-First Design)：在 Asset-Centric 基礎上加入視覺創意層 [STAGE V]，確保每一頁的技術選擇以「情緒意圖」為優先，而非技術框架。結合 AI 全自動佈局與截圖審核，達成 100% 視覺還原與原生可編輯性的完美平衡。"
 license: MIT (Derived)
 metadata:
-  version: "3.5.0"
+  version: "4.0.0"
   category: productivity
-  engine: "V3.5.0 Asset-Centric + AI Layout Audit"
+  engine: "V4.0 Vision-First + AI Layout & Screenshot Audit"
   visual_standard: "GALLERY_FIDELITY / Narrative-Arc / Proportional-Harmony"
   aesthetic_parity: "Creative-Sandbox / Glassmorphism-Native-Hybrid / Transparent-Capture"
   l10n: "Traditional Chinese (Mandarin)"
 
 ---
 
-# PPT Master (簡報大師 V3.5.0 Asset-Centric Edition)
+# PPT Master (簡報大師 V4.0 Vision-First Edition)
 
 > [!IMPORTANT]
 > **唯一作業標準協議 (Mandatory Protocol)**
 > 在執行任何簡報生成任務之前，你 **必須按順序閱讀以下文件**：
-> 1. **[COMMANDER.md](./COMMANDER.md)** — V3.5 雙重審核 SOP，禁止跳過。
-> 2. **[references/ooxml_db/AI_QUICK_LOOKUP.md](./references/ooxml_db/AI_QUICK_LOOKUP.md)** — 渲染路徑決策路由。
-> 3. **[VECTOR_GOVERNANCE.md](./VECTOR_GOVERNANCE.md)** — 向量優先與資產解耦規範。
+> 0. **[COMMANDER.md](./COMMANDER.md) - [STAGE V]** — 必須先產出視覺意圖宣言，禁止跳過。
+> 1. **[COMMANDER.md](./COMMANDER.md)** — 雙重審核 SOP 與五個物理斷點。
+> 2. **[VECTOR_GOVERNANCE.md](./VECTOR_GOVERNANCE.md)** — 四象限決策矩陣與資產解耦規範。
 
 ## 核心概述
 
@@ -51,10 +51,11 @@ AI 必須確保每一頁符合以下美學守則：
 
 ## 指揮官操作規範 (Commander SOP)
 
-本技能執行由 **[COMMANDER.md](./COMMANDER.md)** 代管，核心三閘門：
-1. **GATE 1 (詳盡提案)**：風格定義、逐頁詳解與渲染路徑造冊。
-2. **GATE 2 (資產生成與審核)**：Web 資產截圖、全頁佈局 Audit、自我修正。
-3. **GATE 3 (實體編譯)**：原生內容合成與 PPTX 交付。
+本技能執行由 **[COMMANDER.md](./COMMANDER.md)** 代管，核心流程：
+1. **[STAGE V]**：視覺意圖宣言（情緒、氛圍、焦點）。
+2. **GATE 0 & 1**：佈局草稿與提案造冊。
+3. **GATE 2 & 2.5**：資產捕捉與全頁佈局 Audit。
+4. **GATE 3 & 3.5**：實體編譯與 PPTX 截圖審核。
 
 ---
-*版本: V3.5.0 | 更新: 2026-04-23*
+*版本: V4.0.0 | 更新: 2026-05-11*

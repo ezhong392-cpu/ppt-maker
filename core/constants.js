@@ -27,5 +27,21 @@ module.exports = {
         DECORATION: 10,
         CONTENT: 50,
         TOPMOST: 100
+    },
+
+    // [V3.6] 版面佈局與密度規範
+    LAYOUT: {
+        ICON_MIN_RATIO_BY_BULLETS: {
+            LOW:  0.40,   // bullet 1–2
+            MID:  0.28,   // bullet 3–4
+            HIGH: 0.18    // bullet 5+
+        },
+        ICON_SAFE_ZONE: { MIN: 0.20, MAX: 0.80 }, // 中心點安全區 (版面比例)
+        // 字級硬地板：依頁面類型分開定義
+        FONT_FLOOR: {
+            TYPE_A: { TITLE: 36, SUBTITLE: 28, BODY: 24, CAPTION: 20 }, // 文字主導
+            TYPE_B: { TITLE: 24, SUBTITLE: 18, BODY: 14, CAPTION: 12 }  // 圖像主導
+        },
+        IMAGE_DOMINANT_THRESHOLD: 0.40 // 圖片面積超過版面 40% → Type B
     }
 };

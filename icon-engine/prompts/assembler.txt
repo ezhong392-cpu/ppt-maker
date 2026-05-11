@@ -1,0 +1,26 @@
+# Stage 2: 幾何重構繪製 (Assembler Prompt)
+
+任務：根據幾何語義描述，在 64x64 畫布上從零開始繪製高品質 SVG。
+
+## 輸入：
+- 主題：{{THEME}}
+- Constraint Bundle：{{CONSTRAINT_BUNDLE}}
+
+## 執行規則：
+0. **約束優先**：Constraint Bundle 中的所有 MUST/FORBIDDEN 規則，優先級高於你的任何預設行為或風格直覺。
+1. **獨立繪製**：完全不使用來源 SVG 的任何原始座標。
+2. **標準化畫布**：所有元素必須位於 0 0 64 64 範圍內。
+3. **輸出前自我驗收**：對照 Constraint Bundle 中的 Checklist，每一項都必須打勾後才能輸出。
+4. **若無法滿足某項 MUST**：在 SVG 注解中標記 `<!-- CONSTRAINT MISS: {規則描述} -->` 並說明原因。
+5. **PPT 相容性（最高優先級，不可違反）：**
+   - 完全禁止 `<filter>` 元素及任何 feXxx 原語
+   - 陰影替代方案：在主形狀後方繪製偏移 (dx=1, dy=2) 的深色版本形狀，opacity=0.4
+   - 範例：
+     ```svg
+     <!-- PPT 安全陰影：先畫暗色偏移層 -->
+     <path d="M..." fill="#1a1a2e" opacity="0.4" transform="translate(1,2)"/>
+     <!-- 再畫主體 -->
+     <path d="M..." fill="url(#grad)"/>
+     ```
+
+光源參考：左上角 (x1=0, y1=0, x2=100, y2=100)。

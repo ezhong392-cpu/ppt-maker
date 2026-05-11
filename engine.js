@@ -407,6 +407,24 @@ class Engine {
                         break;
                     }
 
+                    // ── 向量圖示 (SVG) ──────────────────────────────────
+                    case 'ICON_ASSET':
+                    case 'SVG_DECORATION': {
+                        const o = elem.ooxml || {};
+                        const assetPath = path.join(this.outputPath, 'assets', `${elem.id}.svg`);
+                        if (fs.existsSync(assetPath)) {
+                            slide.addImage({
+                                path: assetPath,
+                                x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
+                                w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
+                            });
+                            console.log(`  [SVG] ✅ 嵌入向量資產: ${elem.id}.svg`);
+                        } else {
+                            console.warn(`  [SVG] ❌ 找不到向量資產: ${assetPath}`);
+                        }
+                        break;
+                    }
+
                     // ── 跳過 ─────────────────────────────────────────
                     case 'SKIP':
                         console.log(`  [SKP] ${elem.id} → 跳過`);
@@ -538,13 +556,15 @@ class Engine {
         const bgElem = slideData.elements.find(e => e.renderAs === 'SLIDE_BG_COLOR');
         const bgColor = bgElem ? (bgElem.color || '#000000') : '#000000';
 
-        // 2. 處理 Web 資產 (PNG)
-        const assetElements = slideData.elements.filter(e => e.renderAs === 'SCREENSHOT_ATMOSPHERE' || e.renderAs === 'SCREENSHOT_SINGLE');
+        // 2. 處理 Web 資產 (PNG / OOXML_IMAGE)
+        const assetElements = slideData.elements.filter(e => e.renderAs === 'SCREENSHOT_ATMOSPHERE' || e.renderAs === 'SCREENSHOT_SINGLE' || e.renderAs === 'OOXML_IMAGE');
         const assetHtml = assetElements.map(e => {
-            const assetId = e.screenshotGroup || e.id;
-            const assetPath = `../assets/${assetId}.png`;
             const o = e.ooxml || {};
-            return `<img src="${assetPath}" style="position:absolute; left:${o.x_px || 0}px; top:${o.y_px || 0}px; width:${o.w_px || 1920}px; height:${o.h_px || 1080}px; z-index:${e.zIndex || 0};">`;
+            const assetPath = e.renderAs === 'OOXML_IMAGE' ? o.path : `../assets/${e.screenshotGroup || e.id}.png`;
+            // 修正：路徑如果是相對專案目錄的，在 temp/ 下需要正確導向
+            // 這裡假設 o.path 是 outputs/assets/xxx.png，則需要 ../../xxx.png? 不，temp 在 outputs/ 下，所以 ../assets/xxx.png 是對的
+            const relativePath = e.renderAs === 'OOXML_IMAGE' ? `../assets/${path.basename(o.path)}` : `../assets/${e.screenshotGroup || e.id}.png`;
+            return `<img src="${relativePath}" style="position:absolute; left:${o.x_px || 0}px; top:${o.y_px || 0}px; width:${o.w_px || 1920}px; height:${o.h_px || 1080}px; z-index:${e.zIndex || 0};">`;
         }).join('\n');
 
         // 3. 處理原生文字 (OOXML_TEXT)
@@ -556,7 +576,7 @@ class Engine {
                 left: ${t.x_px || 0}px; top: ${t.y_px || 0}px; 
                 width: ${t.w_px || 400}px; height: auto;
                 font-size: ${t.fontSize_px || 24}px;
-                color: ${t.color || '#FFFFFF'};
+                color: ${t.color ? (t.color.startsWith('#') ? t.color : '#' + t.color) : '#FFFFFF'};
                 font-family: 'Microsoft JhengHei', sans-serif;
                 font-weight: ${t.bold ? 'bold' : 'normal'};
                 text-align: ${t.align || 'left'};
@@ -584,6 +604,14 @@ class Engine {
             return `<div style="${style.replace(/\n/g, '')}"></div>`;
         }).join('\n');
 
+        // 5. [NEW] 處理向量資產 (ICON_ASSET / SVG_DECORATION)
+        const svgElements = slideData.elements.filter(e => e.renderAs === 'ICON_ASSET' || e.renderAs === 'SVG_DECORATION');
+        const svgHtml = svgElements.map(e => {
+            const assetPath = `../assets/${e.id}.svg`;
+            const o = e.ooxml || {};
+            return `<img src="${assetPath}" style="position:absolute; left:${o.x_px || 0}px; top:${o.y_px || 0}px; width:${o.w_px || 100}px; height:${o.h_px || 100}px; z-index:${e.zIndex || 800};">`;
+        }).join('\n');
+
         return `
 <!DOCTYPE html>
 <html>
@@ -604,8 +632,9 @@ class Engine {
     <div id="canvas">
         ${shapeHtml}
         ${assetHtml}
+        ${svgHtml}
         ${textHtml}
-        <div class="audit-tag">V3.5.2 LAYOUT AUDIT | SLIDE ${slideData.slideIdx + 1}</div>
+        <div class="audit-tag">V3.5.3 FULL AUDIT | SLIDE ${slideData.slideIdx + 1}</div>
     </div>
 </body>
 </html>`;

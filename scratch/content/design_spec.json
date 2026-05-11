@@ -1,0 +1,17 @@
+{
+  "theme": "Historical Evolution / Premium Academic",
+  "primary_color": "#2C3E50",
+  "secondary_color": "#E67E22",
+  "accent_color": "#D35400",
+  "background_base": "#FDFEFE",
+  "fonts": {
+    "title": "Inter",
+    "body": "Roboto"
+  },
+  "style_tags": ["Elegant", "Layered Depth", "Glassmorphism-Native-Hybrid", "Vibrant-Historical"],
+  "ai_image_requests": [],
+  "global_decorations": {
+    "header_line": true,
+    "footer_page_number": true
+  }
+}

@@ -1,0 +1,16 @@
+【Slide 1 - Blueprint】
+Type: Type A (Content-Focused)
+Layout: Split (30/70)
+---------------------------------------------------------
+|  [Layer 1: Cracked Earth SVG]                         |
+|  [Layer 2: Castle Icon]      [TITLE: 封建莊園...]     |
+|             (Large)          [BODY: 核心單元...]      |
+|                              [BODY: 權力集中...]      |
+|                              [Layer 3: Gold Line]     |
+|                              [DATA: 90% Population]   |
+---------------------------------------------------------
+Rendering Paths:
+- Layer 1: svg_decoration (Mesh/Texture)
+- Layer 2: icon_asset (Castle)
+- Layer 3: ooxml_shape (Vertical Line)
+- Text: ooxml_text
