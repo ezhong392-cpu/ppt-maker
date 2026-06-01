@@ -1,4 +1,4 @@
-# PPT-Master NARRATIVE DESIGN 策略庫 (V1.0)
+# PPT-Maker NARRATIVE DESIGN 策略庫 (V1.0)
 
 > [!IMPORTANT]
 > **本文件為 AI 的「設計直覺資料庫」。**
@@ -125,4 +125,4 @@
 | 資訊密度 | ≤ 6 行 |
 
 ---
-*Created: 2026-04-15 (V1.0 — Narrative Design Strategy Library for PPT-Master AI)*
+*Created: 2026-04-15 (V1.0 — Narrative Design Strategy Library for PPT-Maker AI)*

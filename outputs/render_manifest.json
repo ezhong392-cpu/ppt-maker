@@ -1,0 +1,16 @@
+{
+  "slides": [
+    {
+      "slideIdx": 0,
+      "slideName": "Title Slide",
+      "elements": [
+        { "renderAs": "SLIDE_BG_COLOR", "id": "bg_1", "color": "#FFFFFF" },
+        { "renderAs": "ICON_ASSET", "id": "icon_presentation", "ooxml": { "x_px": 200, "y_px": 390, "w_px": 300, "h_px": 300 } },
+        { "renderAs": "OOXML_TEXT", "id": "title_1", "ooxml": { "content": "ppt-maker", "x_px": 560, "y_px": 380, "w_px": 1160, "h_px": 120, "fontSize_px": 80, "bold": true, "color": "003366", "align": "left" } },
+        { "renderAs": "OOXML_TEXT", "id": "sub_1", "ooxml": { "content": "極致簡報藝術 V4.0 (Vision-First Design)", "x_px": 560, "y_px": 510, "w_px": 1160, "h_px": 60, "fontSize_px": 32, "color": "1A1A1A", "align": "left" } },
+        { "renderAs": "OOXML_TEXT", "id": "body_1", "ooxml": { "content": "專為開發者設計的資產驅動型簡報編譯器", "x_px": 560, "y_px": 580, "w_px": 1160, "h_px": 50, "fontSize_px": 24, "color": "7F8C8D", "align": "left" } },
+        { "renderAs": "OOXML_SHAPE", "id": "line_1", "ooxml": { "shapeType": "rect", "x_px": 560, "y_px": 650, "w_px": 300, "h_px": 8, "style": "background-color: #00FFD1;" } }
+      ]
+    }
+  ]
+}

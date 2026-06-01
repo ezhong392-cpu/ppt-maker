@@ -22,10 +22,14 @@
 每一輪執行兩個軌道（可並行），結束後判斷是否達成停止條件。
 
 ```
-軌道 A：形狀 / 立體結構
-  · 第 1 輪：搜尋主題的任意 SVG，分析其基礎幾何組成（例：長方體 × 2）。
-  · 後續輪：動態搜尋對應基礎立體幾何（例：isometric cube / rectangle / cylinder）。
-  · GREP 協定：禁複製數值，僅學習面之色階、Δ Lightness 差距、描邊分界。
+軌道 A：形狀 / 立體結構（精確檢索協定）
+  · Step 1 (檢索)：優先使用 `search_web` 搜尋目標網站的內容。
+      - 搜尋指令範例：`site:freesvg.org castle line art`
+      - 優點：省 Token、不被 WAF 擋、檢索速度快。
+  · Step 2 (精確讀取)：從搜尋結果挑選 1-2 個最符合的 URL，再呼叫 `read_url_content` 抓取 SVG 源碼。
+      - **嚴禁**：在未經 `search_web` 過濾的情況下直接讀取大型搜尋結果分頁。
+  · Step 3 (學習)：分析路徑結構與幾何骨架。
+  · GREP 協定：禁複製數值，僅學習結構邏輯。
 
 軌道 B：風格 / 視覺元素
   · 第 1 輪：web_search 「{主題} illustration style SVG elements」，提取色彩、材質、細節。
@@ -90,12 +94,32 @@
 本引擎嚴格執行 **幾何逆向工程協定 (Geometric Reverse Engineering Protocol)**，確保所有產出物具備獨立原創性。
 
 ### 9.1 核准參考來源
-- **Twemoji** (CC-BY 4.0): 功能性圖示參考。
-- **SVGRepo** (`https://www.svgrepo.com/`): 用於動態查詢裝飾紋樣或立體幾何參考。
-- **Heroicons / Tabler Icons** (MIT): UI 圖示邏輯參考。
+
+#### 🟢 第一層：CC0 公眾領域（可直接爬取學習）
+| 來源 | 授權 | 適用場景 | 搜尋格式 |
+|------|------|---------|----------|
+| **FreeSVG.org** | **CC0（已驗證）** | 城堡、船、城市線稿、建築插圖 | `https://freesvg.org/search?q={關鍵字}` |
+| **Twemoji** | CC-BY 4.0 | 功能性 Emoji 圖示（簡單符號） | Unicode 碼點路徑 |
+
+#### 🟡 第二層：開源授權（需查核個別集合）
+| 來源 | 授權 | 限制 |
+|------|------|------|
+| **SVGRepo** | 集合各異（部分 CC0、部分 MIT） | 每次使用前必須確認該集合授權 |
+| **Heroicons / Tabler Icons** | MIT | 僅限 UI 圖示邏輯參考 |
+
+#### ❌ 禁用來源（實際驗證無法爬取或授權不明確）
+- **Wikimedia Commons**：回傳 403（封鎖爬蟲），禁止使用
+- **Vecteezy**：混合授權，大量素材需登入/付費，禁止使用
+- **publicdomainvectors.org**：搜尋頁回傳 403，不穩定，禁止使用
 
 > [!NOTE]
-> **授權查核義務**：AI 於 SVGRepo 抓取內容後，應於頁面上確認該集合是否標示為 **CC0**。非 CC0 集合僅得學習其幾何與色彩邏輯（GREP 保護），嚴禁引用數據。所有參考來源與其授權狀態必須記錄於 `svg_sources.md`。
+> **FreeSVG 授權白名單聲明**：FreeSVG.org 全站採用 CC0（Creative Commons Zero）授權，
+> 即公眾領域捐獻。AI 可自由爬取、分析 SVG 路徑結構與幾何骨架。
+> 但仍須遵守 GREP 協定：禁止直接複製 `d` 屬性路徑數值，只學習結構邏輯後獨立重構。
+>
+> **SVGRepo 授權查核義務**：AI 於 SVGRepo 抓取內容後，應於頁面上確認該集合是否標示為 **CC0**。
+> 非 CC0 集合僅得學習其幾何與色彩邏輯（GREP 保護），嚴禁引用數據。
+> 所有參考來源與其授權狀態必須記錄於 `svg_sources.md`。
 
 ### 9.2 禁帶規則 (The Hard Rules)
 - **禁止複製**：嚴禁直接複製參考來源的 `d` 屬性路徑數據或精確幾何數值 (`cx`, `cy`, `r`, `x`, `y`, `width`, `height`)。

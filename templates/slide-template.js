@@ -1,5 +1,5 @@
 /**
- * PPT Master 投影片模塊範本
+ * PPT Maker 投影片模塊範本
  * 命名規範: slide-01.js, slide-02.js ...
  */
 
@@ -20,7 +20,7 @@ function createSlide(pres, theme) {
   // 1. 背景處理
   slide.background = { color: theme.bg };
 
-  // 2. 標題區 (基於 d:/project/ppt/.agents/skills/ppt-master/references/slide-layouts.md)
+  // 2. 標題區 (基於 d:/project/ppt/.agents/skills/ppt-maker/references/slide-layouts.md)
   slide.addText(config.title, {
     x: 0.5, y: 0.5, w: 9.0, h: 0.7,
     fontSize: 32, fontFace: "Microsoft JhengHei",

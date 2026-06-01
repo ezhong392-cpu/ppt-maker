@@ -1,0 +1,1013 @@
+/**
+ * SVG to PPTX Conversion Engine for Single Element (PROGRAMMATIC_VECTOR)
+ * 職責：將一個特定的 SVG 元素檔案，解析並精確對位轉換為 PPTX 簡報當中的多個 PowerPoint 原生幾何（custGeom）與文字。
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+/**
+ * 將單一 SVG 檔案轉換並掛入投影片
+ * @param {object} slide - pptxgenjs slide 物件
+ * @param {object} pres  - pptxgenjs pres 物件（用於 ShapeType）
+ * @param {string} svgPath  - SVG 檔案的完整路徑
+ * @param {object} layout   - 元素在投影片上的版面配置 { x_px, y_px, w_px, h_px }
+ * @param {object} slideLayout - 全局版面尺寸 { W_PX, H_PX, W_IN, H_IN }
+ * @param {object} browser - 可選，共用的 Playwright 瀏覽器實例
+ * @param {string} elementId - 元素 ID（用於命名與 Z-Index 排序）
+ * @param {number} startPathCount - 累計的 pathCount 起點，避免 placeholder 命名衝突
+ * @returns {object} { replacements, shapeCount, nextPathCount }
+ */
+async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, browser, elementId = 'EL', startPathCount = 0) {
+    if (!fs.existsSync(svgPath)) {
+        throw new Error(`SVG file not found: ${svgPath}`);
+    }
+
+    const svgContent = fs.readFileSync(svgPath, 'utf8');
+
+    // 1. 管理 Playwright 瀏覽器生命週期
+    let localBrowser = null;
+    let playwrightBrowser = browser;
+    if (!playwrightBrowser) {
+        const { chromium } = require('playwright');
+        localBrowser = await chromium.launch({ headless: true });
+        playwrightBrowser = localBrowser;
+    }
+
+    const page = await playwrightBrowser.newPage({
+        viewport: { width: 1920, height: 1080 }
+    });
+
+    const htmlContent = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <style>
+                * { margin: 0; padding: 0; box-sizing: border-box; }
+                body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+                svg { display: block; position: absolute; top: 0; left: 0; }
+            </style>
+        </head>
+        <body>
+            ${svgContent}
+        </body>
+        </html>
+    `;
+    await page.setContent(htmlContent);
+
+    // 2. 在瀏覽器內部執行高精度 DOM 遍歷與坐標映射
+    const parsedData = await page.evaluate((layoutOpts) => {
+        const svg = document.querySelector('svg');
+        if (!svg) return null;
+
+        const vb = svg.viewBox.baseVal;
+        let svgX = 0, svgY = 0, svgW = 0, svgH = 0;
+        if (vb && vb.width > 0 && vb.height > 0) {
+            svgX = vb.x;
+            svgY = vb.y;
+            svgW = vb.width;
+            svgH = vb.height;
+        } else {
+            const wAttr = parseFloat(svg.getAttribute('width'));
+            const hAttr = parseFloat(svg.getAttribute('height'));
+            const rect = svg.getBoundingClientRect();
+            svgW = (wAttr > 0) ? wAttr : (rect.width > 0 ? rect.width : layoutOpts.w_px);
+            svgH = (hAttr > 0) ? hAttr : (rect.height > 0 ? rect.height : layoutOpts.h_px);
+        }
+
+        // 最終防線：禁止 0、NaN 或負數
+        if (!svgW || svgW <= 0) svgW = layoutOpts.w_px;
+        if (!svgH || svgH <= 0) svgH = layoutOpts.h_px;
+
+        // 計算坐報映射比例與偏移量
+        let ratioX = layoutOpts.w_px / svgW;
+        let ratioY = layoutOpts.h_px / svgH;
+
+        if (!isFinite(ratioX) || !isFinite(ratioY)) {
+            console.error('[SVG Engine] ratioX/ratioY 計算失敗，中止轉換');
+            return null;
+        }
+
+        let alignX = 0;
+        let alignY = 0;
+        const par = svg.getAttribute('preserveAspectRatio') || 'xMidYMid meet';
+        if (par.trim() !== 'none') {
+            const isSlice = par.includes('slice');
+            const uniformRatio = isSlice
+                ? Math.max(ratioX, ratioY)   // cover
+                : Math.min(ratioX, ratioY);  // contain
+            
+            alignX = par.includes('xMin') ? 0
+                : par.includes('xMax') ? (layoutOpts.w_px - svgW * uniformRatio)
+                : (layoutOpts.w_px - svgW * uniformRatio) / 2;
+            
+            alignY = par.includes('YMin') ? 0
+                : par.includes('YMax') ? (layoutOpts.h_px - svgH * uniformRatio)
+                : (layoutOpts.h_px - svgH * uniformRatio) / 2;
+            
+            ratioX = ratioY = uniformRatio;
+        }
+        
+        const mapX = (x) => layoutOpts.x_px + alignX + (x - svgX) * ratioX;
+        const mapY = (y) => layoutOpts.y_px + alignY + (y - svgY) * ratioY;
+        const mapW = (w) => w * ratioX;
+        const mapH = (h) => h * ratioY;
+
+        const svgRect = svg.getBoundingClientRect();
+        const mapXFromViewport = (vpX) => mapX((vpX - svgRect.left) / svgRect.width * svgW + svgX);
+        const mapYFromViewport = (vpY) => mapY((vpY - svgRect.top) / svgRect.height * svgH + svgY);
+
+        // 計算文字與邊線粗細縮放比例
+        const strokeScale = Math.sqrt(ratioX * ratioY);
+        const fontScale = ratioY;
+
+
+        // --- 1. SVG 圓弧指令 (A/a) 轉三次貝茲曲線 (C) 演算法 ---
+        function arcToCubicCurves(x1, y1, rx, ry, angle, largeArcFlag, sweepFlag, x2, y2) {
+            if (rx === 0 || ry === 0) {
+                return [{ code: 'L', x: x2, y: y2 }];
+            }
+            
+            const rad = (angle * Math.PI) / 180;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+            
+            const dx2 = (x1 - x2) / 2;
+            const dy2 = (y1 - y2) / 2;
+            const x1p = cos * dx2 + sin * dy2;
+            const y1p = -sin * dx2 + cos * dy2;
+            
+            let rxSq = rx * rx;
+            let rySq = ry * ry;
+            const x1pSq = x1p * x1p;
+            const y1pSq = y1p * y1p;
+            
+            const radiiCheck = x1pSq / rxSq + y1pSq / rySq;
+            if (radiiCheck > 1) {
+                rx *= Math.sqrt(radiiCheck);
+                ry *= Math.sqrt(radiiCheck);
+                rxSq = rx * rx;
+                rySq = ry * ry;
+            }
+            
+            const sign = largeArcFlag === sweepFlag ? -1 : 1;
+            const sq = ((rxSq * rySq) - (rxSq * y1pSq) - (rySq * x1pSq)) / ((rxSq * y1pSq) + (rySq * x1pSq));
+            const coef = sign * Math.sqrt(Math.max(0, sq));
+            const cxp = coef * ((rx * y1p) / ry);
+            const cyp = coef * -((ry * x1p) / rx);
+            
+            const cx = cos * cxp - sin * cyp + (x1 + x2) / 2;
+            const cy = sin * cxp + cos * cyp + (y1 + y2) / 2;
+            
+            const ux = (x1p - cxp) / rx;
+            const uy = (y1p - cyp) / ry;
+            const vx = (-x1p - cxp) / rx;
+            const vy = (-y1p - cyp) / ry;
+            
+            const angleBetween = (uX, uY, vX, vY) => {
+                const dot = uX * vX + uY * vY;
+                const len = Math.sqrt(uX * uX + uY * uY) * Math.sqrt(vX * vX + vY * vY);
+                let ang = Math.acos(Math.max(-1, Math.min(1, dot / len)));
+                if (uX * vY - uY * vX < 0) ang = -ang;
+                return ang;
+            };
+            
+            const theta1 = angleBetween(1, 0, ux, uy);
+            let dTheta = angleBetween(ux, uy, vx, vy);
+            
+            if (sweepFlag === 0 && dTheta > 0) dTheta -= 2 * Math.PI;
+            if (sweepFlag === 1 && dTheta < 0) dTheta += 2 * Math.PI;
+            
+            const segments = Math.ceil(Math.abs(dTheta) / (Math.PI / 2));
+            const curves = [];
+            
+            for (let s = 0; s < segments; s++) {
+                const startTheta = theta1 + (s * dTheta) / segments;
+                const endTheta = theta1 + ((s + 1) * dTheta) / segments;
+                
+                const alpha = Math.sin(endTheta - startTheta) * 
+                              (Math.sqrt(4 + 3 * Math.tan((endTheta - startTheta) / 2) * Math.tan((endTheta - startTheta) / 2)) - 1) / 3;
+                
+                const cosStart = Math.cos(startTheta);
+                const sinStart = Math.sin(startTheta);
+                const cosEnd = Math.cos(endTheta);
+                const sinEnd = Math.sin(endTheta);
+                
+                const p1x = rx * cosStart;
+                const p1y = ry * sinStart;
+                const p2x = rx * cosEnd;
+                const p2y = ry * sinEnd;
+                
+                const q1x = p1x - alpha * rx * sinStart;
+                const q1y = p1y + alpha * ry * cosStart;
+                const q2x = p2x + alpha * rx * sinEnd;
+                const q2y = p2y - alpha * ry * cosEnd;
+                
+                const rotateAndTranslate = (px, py) => ({
+                    x: cos * px - sin * py + cx,
+                    y: sin * px + cos * py + cy
+                });
+                
+                const cp1 = rotateAndTranslate(q1x, q1y);
+                const cp2 = rotateAndTranslate(q2x, q2y);
+                const ep = rotateAndTranslate(p2x, p2y);
+                
+                curves.push({
+                    code: 'C',
+                    x1: cp1.x,
+                    y1: cp1.y,
+                    x2: cp2.x,
+                    y2: cp2.y,
+                    x: ep.x,
+                    y: ep.y
+                });
+            }
+            return curves;
+        }
+
+        // --- 2. SVG Path 解析器 ---
+        function parseSvgPath(dStr) {
+            if (!dStr) return [];
+            const tokenReg = /([a-df-z])|(-?\d*\.?\d+(?:[eE][+-]?\d+)?)/gi;
+            const tokens = [];
+            let match;
+            while ((match = tokenReg.exec(dStr)) !== null) {
+                if (match[1]) tokens.push({ type: 'cmd', value: match[1] });
+                else if (match[2]) tokens.push({ type: 'num', value: parseFloat(match[2]) });
+            }
+
+            const commands = [];
+            let i = 0, currCmd = '';
+            let cx = 0, cy = 0, startX = 0, startY = 0, lastControlX = 0, lastControlY = 0;
+
+            while (i < tokens.length) {
+                let tok = tokens[i];
+                if (tok.type === 'cmd') {
+                    currCmd = tok.value;
+                    i++;
+                } else {
+                    if (currCmd === 'M') currCmd = 'L';
+                    if (currCmd === 'm') currCmd = 'l';
+                }
+
+                const upperCmd = currCmd.toUpperCase();
+                if (upperCmd === 'Z') {
+                    commands.push({ code: 'Z' });
+                    cx = startX; cy = startY;
+                    lastControlX = cx; lastControlY = cy;
+                    continue;
+                }
+
+                if (upperCmd === 'M' || upperCmd === 'L' || upperCmd === 'T') {
+                    if (i + 1 >= tokens.length) break;
+                    let x = tokens[i++].value, y = tokens[i++].value;
+                    if (currCmd === 'm' || currCmd === 'l' || currCmd === 't') {
+                        x += cx; y += cy;
+                    }
+                    if (upperCmd === 'M') { startX = x; startY = y; }
+                    commands.push({ code: upperCmd, x, y });
+                    cx = x; cy = y;
+                    lastControlX = cx; lastControlY = cy;
+                } 
+                else if (upperCmd === 'H') {
+                    if (i >= tokens.length) break;
+                    let x = tokens[i++].value;
+                    if (currCmd === 'h') x += cx;
+                    commands.push({ code: 'L', x, y: cy });
+                    cx = x; lastControlX = cx; lastControlY = cy;
+                } 
+                else if (upperCmd === 'V') {
+                    if (i >= tokens.length) break;
+                    let y = tokens[i++].value;
+                    if (currCmd === 'v') y += cy;
+                    commands.push({ code: 'L', x: cx, y });
+                    cy = y; lastControlX = cx; lastControlY = cy;
+                } 
+                else if (upperCmd === 'C') {
+                    if (i + 5 >= tokens.length) break;
+                    let x1 = tokens[i++].value, y1 = tokens[i++].value;
+                    let x2 = tokens[i++].value, y2 = tokens[i++].value;
+                    let x  = tokens[i++].value, y  = tokens[i++].value;
+                    if (currCmd === 'c') {
+                        x1 += cx; y1 += cy; x2 += cx; y2 += cy; x += cx; y += cy;
+                    }
+                    commands.push({ code: 'C', x1, y1, x2, y2, x, y });
+                    lastControlX = x2; lastControlY = y2; cx = x; cy = y;
+                } 
+                else if (upperCmd === 'S') {
+                    if (i + 3 >= tokens.length) break;
+                    let x2 = tokens[i++].value, y2 = tokens[i++].value;
+                    let x  = tokens[i++].value, y  = tokens[i++].value;
+                    if (currCmd === 's') { x2 += cx; y2 += cy; x += cx; y += cy; }
+                    let x1 = cx, y1 = cy;
+                    if (commands.length > 0) {
+                        const prev = commands[commands.length - 1];
+                        if (prev.code === 'C') { x1 = cx * 2 - lastControlX; y1 = cy * 2 - lastControlY; }
+                    }
+                    commands.push({ code: 'C', x1, y1, x2, y2, x, y });
+                    lastControlX = x2; lastControlY = y2; cx = x; cy = y;
+                } 
+                else if (upperCmd === 'Q') {
+                    if (i + 3 >= tokens.length) break;
+                    let x1 = tokens[i++].value, y1 = tokens[i++].value;
+                    let x  = tokens[i++].value, y  = tokens[i++].value;
+                    if (currCmd === 'q') { x1 += cx; y1 += cy; x += cx; y += cy; }
+                    commands.push({ code: 'Q', x1, y1, x, y });
+                    lastControlX = x1; lastControlY = y1; cx = x; cy = y;
+                }
+                else if (upperCmd === 'A') {
+                    if (i + 6 >= tokens.length) break;
+                    const rx = Math.abs(tokens[i++].value);
+                    const ry = Math.abs(tokens[i++].value);
+                    const xAxisRotation = tokens[i++].value;
+                    const largeArcFlag = tokens[i++].value;
+                    const sweepFlag = tokens[i++].value;
+                    let x = tokens[i++].value;
+                    let y = tokens[i++].value;
+                    
+                    if (currCmd === 'a') {
+                        x += cx;
+                        y += cy;
+                    }
+                    
+                    const bezierSegs = arcToCubicCurves(cx, cy, rx, ry, xAxisRotation, largeArcFlag, sweepFlag, x, y);
+                    bezierSegs.forEach(seg => {
+                        commands.push(seg);
+                    });
+                    
+                    cx = x;
+                    cy = y;
+                    lastControlX = cx;
+                    lastControlY = cy;
+                }
+                else i++;
+            }
+            return commands;
+        }
+
+        // --- 3. OOXML Path 產生器 ---
+        function commandsToOoxmlPath(commands) {
+            let xml = '';
+            const toInt = (val) => Math.round(val);
+            commands.forEach(cmd => {
+                switch (cmd.code) {
+                    case 'M':
+                        xml += `<a:moveTo><a:pt x="${toInt(cmd.x)}" y="${toInt(cmd.y)}"/></a:moveTo>`;
+                        break;
+                    case 'L':
+                        xml += `<a:lnTo><a:pt x="${toInt(cmd.x)}" y="${toInt(cmd.y)}"/></a:lnTo>`;
+                        break;
+                    case 'C':
+                        xml += `<a:cubicBezTo>` +
+                                `<a:pt x="${toInt(cmd.x1)}" y="${toInt(cmd.y1)}"/>` +
+                                `<a:pt x="${toInt(cmd.x2)}" y="${toInt(cmd.y2)}"/>` +
+                                `<a:pt x="${toInt(cmd.x)}" y="${toInt(cmd.y)}"/>` +
+                                `</a:cubicBezTo>`;
+                        break;
+                    case 'Q':
+                        xml += `<a:quadBezTo>` +
+                                `<a:pt x="${toInt(cmd.x1)}" y="${toInt(cmd.y1)}"/>` +
+                                `<a:pt x="${toInt(cmd.x)}" y="${toInt(cmd.y)}"/>` +
+                                `</a:quadBezTo>`;
+                        break;
+                    case 'Z':
+                        xml += `<a:close/>`;
+                        break;
+                }
+            });
+            return xml;
+        }
+
+        // --- 4. 基本幾何轉 Path 函數 ---
+        function circleToPath(cx, cy, r) {
+            const k = 0.552284749831 * r;
+            return `M ${cx - r} ${cy} ` +
+                   `C ${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} ` +
+                   `C ${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} ` +
+                   `C ${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} ` +
+                   `C ${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} Z`;
+        }
+
+        function ellipseToPath(cx, cy, rx, ry) {
+            const kx = 0.552284749831 * rx;
+            const ky = 0.552284749831 * ry;
+            return `M ${cx - rx} ${cy} ` +
+                   `C ${cx - rx} ${cy - ky} ${cx - kx} ${cy - ry} ${cx} ${cy - ry} ` +
+                   `C ${cx + kx} ${cy - ry} ${cx + rx} ${cy - ky} ${cx + rx} ${cy} ` +
+                   `C ${cx + rx} ${cy + ky} ${cx + kx} ${cy + ry} ${cx} ${cy + ry} ` +
+                   `C ${cx - kx} ${cy + ry} ${cx - rx} ${cy + ky} ${cx - rx} ${cy} Z`;
+        }
+
+        function rectToPath(x, y, w, h, rx, ry) {
+            rx = Math.min(rx, w / 2);
+            ry = Math.min(ry, h / 2) || rx;
+            if (rx === 0 && ry === 0) {
+                return `M ${x} ${y} L ${x + w} ${y} L ${x + w} ${y + h} L ${x} ${y + h} Z`;
+            }
+            return `M ${x + rx} ${y} ` +
+                   `L ${x + w - rx} ${y} ` +
+                   `Q ${x + w} ${y} ${x + w} ${y + ry} ` +
+                   `L ${x + w} ${y + h - ry} ` +
+                   `Q ${x + w} ${y + h} ${x + w - rx} ${y + h} ` +
+                   `L ${x + rx} ${y + h} ` +
+                   `Q ${x} ${y + h} ${x} ${y + h - ry} ` +
+                   `L ${x} ${y + ry} ` +
+                   `Q ${x} ${y} ${x + rx} ${y} Z`;
+        }
+
+        function colorToHex(colorStr) {
+            if (!colorStr || colorStr === 'none' || colorStr === 'transparent') return 'none';
+            colorStr = colorStr.trim();
+            if (colorStr.startsWith('#')) {
+                let hex = colorStr.replace('#', '');
+                if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+                return hex.toUpperCase();
+            }
+            const rgbMatch = colorStr.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/i);
+            if (rgbMatch) {
+                const r = parseInt(rgbMatch[1]).toString(16).padStart(2, '0');
+                const g = parseInt(rgbMatch[2]).toString(16).padStart(2, '0');
+                const b = parseInt(rgbMatch[3]).toString(16).padStart(2, '0');
+                return (r + g + b).toUpperCase();
+            }
+            const colors = {
+                white: 'FFFFFF', black: '000000', red: 'FF0000', green: '00FF00', blue: '0000FF',
+                yellow: 'FFFF00', gray: '808080', silver: 'C0C0C0', gold: 'FFD700', orange: 'FFA500'
+            };
+            if (colors[colorStr.toLowerCase()]) return colors[colorStr.toLowerCase()];
+            return 'none';
+        }
+
+        function getAbsoluteCTM(el) {
+            try {
+                return el.getCTM() || svg.createSVGMatrix();
+            } catch(e) {
+                return svg.createSVGMatrix();
+            }
+        }
+
+        function getImmediateGroup(node) {
+            let curr = node;
+            let immediateG = null;
+            while (curr && curr.parentElement && curr.parentElement.tagName.toLowerCase() !== 'svg') {
+                if (curr.parentElement.tagName.toLowerCase() === 'g') {
+                    immediateG = curr.parentElement;
+                }
+                curr = curr.parentElement;
+            }
+            return immediateG;
+        }
+
+        const svgChildrenArray = Array.from(svg.children);
+        const results = [];
+
+        function traverse(node) {
+            const tagName = node.tagName ? node.tagName.toLowerCase() : '';
+            if (!tagName) return;
+
+            const ignoreTags = ['defs', 'filter', 'lineargradient', 'radialgradient', 'stop', 'style', 'metadata', 'svg', 'pattern', 'use'];
+            if (ignoreTags.includes(tagName)) return;
+
+            if (tagName === 'g') {
+                for (const child of node.children) {
+                    traverse(child);
+                }
+                return;
+            }
+
+            const style = window.getComputedStyle(node);
+            const fillAttr = node.getAttribute('fill') || style.fill || 'none';
+            let fill = 'none';
+            let isGradient = false;
+            let gradientInfo = null;
+
+            if (fillAttr.startsWith('url(')) {
+                const gradId = fillAttr.substring(4, fillAttr.length - 1).replace(/['"]/g, '').replace('#', '');
+                const gradEl = document.getElementById(gradId);
+                if (gradEl && gradEl.tagName.toLowerCase() === 'pattern') {
+                    return; // 跳過使用 pattern 填滿的元素
+                }
+                isGradient = true;
+                if (gradEl) {
+                    const stops = [];
+                    gradEl.querySelectorAll('stop').forEach(stop => {
+                        const stopColorRaw = stop.getAttribute('stop-color') || window.getComputedStyle(stop).stopColor || stop.style.stopColor || '#000000';
+                        const offsetRaw = stop.getAttribute('offset') || '0';
+                        let offsetNum = 0;
+                        if (offsetRaw.endsWith('%')) {
+                            offsetNum = parseFloat(offsetRaw) / 100;
+                        } else {
+                            offsetNum = parseFloat(offsetRaw);
+                        }
+                        if (isNaN(offsetNum)) offsetNum = 0;
+
+                        stops.push({
+                            offset: offsetNum,
+                            color: colorToHex(stopColorRaw),
+                            opacity: parseFloat(stop.getAttribute('stop-opacity') || '1')
+                        });
+                    });
+                    
+                    let angle = 90;
+                    if (gradEl.tagName.toLowerCase() === 'lineargradient') {
+                        const x1 = parseFloat(gradEl.getAttribute('x1') || '0');
+                        const y1 = parseFloat(gradEl.getAttribute('y1') || '0');
+                        const x2 = parseFloat(gradEl.getAttribute('x2') || '100');
+                        const y2 = parseFloat(gradEl.getAttribute('y2') || '0');
+                        const dy = y2 - y1;
+                        const dx = x2 - x1;
+                        angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+                        if (angle < 0) angle += 360;
+                    }
+                    
+                    gradientInfo = {
+                        typeGradient: 'linear',
+                        angle: angle,
+                        stops: stops
+                    };
+                    
+                    if (stops.length > 0) fill = stops[0].color;
+                }
+            } else {
+                fill = colorToHex(fillAttr);
+            }
+
+            const strokeAttr = node.getAttribute('stroke') || style.stroke || 'none';
+            const stroke = colorToHex(strokeAttr);
+            const strokeWidth = parseFloat(node.getAttribute('stroke-width') || style.strokeWidth || '0') * strokeScale;
+            
+            const globalOpacity = parseFloat(node.getAttribute('opacity') || style.opacity || '1');
+            const fillOpacity = (node.getAttribute('fill-opacity') ? parseFloat(node.getAttribute('fill-opacity')) : 1) * globalOpacity;
+            const strokeOpacity = (node.getAttribute('stroke-opacity') ? parseFloat(node.getAttribute('stroke-opacity')) : 1) * globalOpacity;
+
+            const dashArray = node.getAttribute('stroke-dasharray') || style.strokeDasharray || 'none';
+            let isDashed = (dashArray !== 'none' && dashArray.trim() !== '');
+
+            let d = '';
+            let isPathType = false;
+
+            // 終極虛線高保真還原：將所有虛線在瀏覽器端轉換為由密集實線段拼裝成的複合 path 幾何
+            if (isDashed && typeof node.getTotalLength === 'function') {
+                try {
+                    const totalLength = node.getTotalLength();
+                    const pattern = dashArray.split(/[\s,]+/).map(Number).filter(n => !isNaN(n) && n > 0);
+                    if (pattern.length > 0 && totalLength > 0) {
+                        let dashD = '';
+                        let curr = 0;
+                        let draw = true;
+                        let pIdx = 0;
+                        let iterations = 0;
+                        while (curr < totalLength && iterations < 1500) {
+                            iterations++;
+                            let seg = pattern[pIdx];
+                            if (curr + seg > totalLength) seg = totalLength - curr;
+                            if (draw && seg > 0.1) {
+                                const startPt = node.getPointAtLength(curr);
+                                const endPt = node.getPointAtLength(curr + seg);
+                                dashD += `M ${startPt.x.toFixed(2)} ${startPt.y.toFixed(2)} L ${endPt.x.toFixed(2)} ${endPt.y.toFixed(2)} `;
+                            }
+                            curr += seg;
+                            draw = !draw;
+                            pIdx = (pIdx + 1) % pattern.length;
+                        }
+                        if (dashD) {
+                            d = dashD;
+                            isPathType = true;
+                            isDashed = false;
+                        }
+                    }
+                } catch (e) {
+                    console.error('Error generating dashed path:', e);
+                }
+            }
+
+            if (!d) {
+                if (tagName === 'path') {
+                    d = node.getAttribute('d') || '';
+                    isPathType = true;
+                } else if (tagName === 'line') {
+                    const x1 = parseFloat(node.getAttribute('x1') || '0');
+                    const y1 = parseFloat(node.getAttribute('y1') || '0');
+                    const x2 = parseFloat(node.getAttribute('x2') || '0');
+                    const y2 = parseFloat(node.getAttribute('y2') || '0');
+                    d = `M ${x1} ${y1} L ${x2} ${y2}`;
+                    isPathType = true;
+                } else if (tagName === 'circle') {
+                    const cx = parseFloat(node.getAttribute('cx') || '0');
+                    const cy = parseFloat(node.getAttribute('cy') || '0');
+                    const r = parseFloat(node.getAttribute('r') || '0');
+                    d = circleToPath(cx, cy, r);
+                    isPathType = true;
+                } else if (tagName === 'ellipse') {
+                    const cx = parseFloat(node.getAttribute('cx') || '0');
+                    const cy = parseFloat(node.getAttribute('cy') || '0');
+                    const rx = parseFloat(node.getAttribute('rx') || '0');
+                    const ry = parseFloat(node.getAttribute('ry') || '0');
+                    d = ellipseToPath(cx, cy, rx, ry);
+                    isPathType = true;
+                } else if (tagName === 'rect') {
+                    const x = parseFloat(node.getAttribute('x') || '0');
+                    const y = parseFloat(node.getAttribute('y') || '0');
+                    const w = parseFloat(node.getAttribute('width') || '0');
+                    const h = parseFloat(node.getAttribute('height') || '0');
+                    const rx = node.getAttribute('rx') ? parseFloat(node.getAttribute('rx')) : 0;
+                    const ry = node.getAttribute('ry') ? parseFloat(node.getAttribute('ry')) : 0;
+                    d = rectToPath(x, y, w, h, rx, ry);
+                    isPathType = true;
+                }
+            }
+
+            const grp = tagName === 'text' ? null : getImmediateGroup(node);
+            const groupId = grp ? (grp.id || 'grp_' + svgChildrenArray.indexOf(grp)) : null;
+
+            if (tagName === 'text') {
+                let bbox = { x: 0, y: 0, width: 0, height: 0 };
+                try { bbox = node.getBBox(); } catch(e) {}
+                
+                const matrix = getAbsoluteCTM(node);
+                const pt = svg.createSVGPoint();
+                const corners = [
+                    { x: bbox.x, y: bbox.y },
+                    { x: bbox.x + bbox.width, y: bbox.y },
+                    { x: bbox.x, y: bbox.y + bbox.height },
+                    { x: bbox.x + bbox.width, y: bbox.y + bbox.height }
+                ];
+                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                corners.forEach(c => {
+                    pt.x = c.x; pt.y = c.y;
+                    const trans = pt.matrixTransform(matrix);
+                    const mappedX = mapXFromViewport(trans.x);
+                    const mappedY = mapYFromViewport(trans.y);
+                    if (mappedX < minX) minX = mappedX;
+                    if (mappedY < minY) minY = mappedY;
+                    if (mappedX > maxX) maxX = mappedX;
+                    if (mappedY > maxY) maxY = mappedY;
+                });
+
+                const textAnchor = node.getAttribute('text-anchor') || style.textAnchor || 'start';
+
+                const resolveColor = (fillVal) => {
+                    if (!fillVal || fillVal === 'none') return '000000';
+                    const fillStr = fillVal.trim();
+                    if (fillStr.startsWith('url(')) {
+                        const gradId = fillStr.substring(4, fillStr.length - 1).replace(/['"]/g, '').replace('#', '');
+                        const gradEl = document.getElementById(gradId);
+                        if (gradEl) {
+                            const firstStop = gradEl.querySelector('stop');
+                            if (firstStop) {
+                                return colorToHex(window.getComputedStyle(firstStop).stopColor || firstStop.getAttribute('stop-color') || '#000000');
+                            }
+                        }
+                    }
+                    return colorToHex(fillStr);
+                };
+
+                const textRuns = [];
+                if (node.childNodes.length === 0) {
+                    textRuns.push({
+                        text: node.textContent,
+                        color: resolveColor(node.getAttribute('fill') || style.fill || '#000000')
+                    });
+                } else {
+                    Array.from(node.childNodes).forEach(child => {
+                        if (child.nodeType === Node.TEXT_NODE) {
+                            const txt = child.textContent;
+                            if (txt) {
+                                textRuns.push({
+                                    text: txt,
+                                    color: resolveColor(node.getAttribute('fill') || style.fill || '#000000')
+                                });
+                            }
+                        } else if (child.nodeType === Node.ELEMENT_NODE && child.tagName.toLowerCase() === 'tspan') {
+                            const childStyle = window.getComputedStyle(child);
+                            const txt = child.textContent;
+                            const tspanFill = child.getAttribute('fill') || childStyle.fill || style.fill || node.getAttribute('fill') || 'none';
+                            const stopColorHex = resolveColor(tspanFill);
+
+                            if (txt) {
+                                textRuns.push({
+                                    text: txt,
+                                    color: stopColorHex,
+                                    bold: child.getAttribute('font-weight') === 'bold' || childStyle.fontWeight === 'bold' || parseInt(childStyle.fontWeight) >= 700
+                                });
+                            }
+                        }
+                    });
+                }
+                
+                results.push({
+                    tagName: 'text',
+                    x: minX,
+                    y: minY,
+                    w: maxX - minX,
+                    h: maxY - minY,
+                    fill, stroke, strokeWidth, opacity: fillOpacity,
+                    isGradient, gradientInfo,
+                    textInfo: {
+                        content: node.textContent,
+                        fontSize: parseFloat(style.fontSize || '16') * fontScale,
+                        fontFamily: style.fontFamily || 'Microsoft JhengHei',
+                        fontWeight: style.fontWeight || 'normal',
+                        bold: style.fontWeight === 'bold' || parseInt(style.fontWeight) >= 700 || node.getAttribute('font-weight') === '900',
+                        color: fill,
+                        textAnchor
+                    },
+                    textRuns,
+                    groupId
+                });
+            } 
+            else if (isPathType && d) {
+                const rawCmds = parseSvgPath(d);
+                const matrix = getAbsoluteCTM(node);
+                const pt = svg.createSVGPoint();
+
+                // 進行 CTM 變換並對位映射到 PPTX 投影片
+                const transformedCmds = rawCmds.map(cmd => {
+                    const newCmd = { ...cmd };
+                    if (newCmd.x !== undefined && newCmd.y !== undefined) {
+                        pt.x = newCmd.x; pt.y = newCmd.y;
+                        const trans = pt.matrixTransform(matrix);
+                        newCmd.x = mapXFromViewport(trans.x);
+                        newCmd.y = mapYFromViewport(trans.y);
+                    }
+                    if (newCmd.x1 !== undefined && newCmd.y1 !== undefined) {
+                        pt.x = newCmd.x1; pt.y = newCmd.y1;
+                        const trans = pt.matrixTransform(matrix);
+                        newCmd.x1 = mapXFromViewport(trans.x);
+                        newCmd.y1 = mapYFromViewport(trans.y);
+                    }
+                    if (newCmd.x2 !== undefined && newCmd.y2 !== undefined) {
+                        pt.x = newCmd.x2; pt.y = newCmd.y2;
+                        const trans = pt.matrixTransform(matrix);
+                        newCmd.x2 = mapXFromViewport(trans.x);
+                        newCmd.y2 = mapYFromViewport(trans.y);
+                    }
+                    return newCmd;
+                });
+
+                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                transformedCmds.forEach(cmd => {
+                    if (cmd.x !== undefined && cmd.y !== undefined) {
+                        if (cmd.x < minX) minX = cmd.x;
+                        if (cmd.x > maxX) maxX = cmd.x;
+                        if (cmd.y < minY) minY = cmd.y;
+                        if (cmd.y > maxY) maxY = cmd.y;
+                    }
+                });
+
+                if (minX === Infinity || maxX === -Infinity) return;
+
+                const rootX = minX;
+                const rootY = minY;
+                const rootW = Math.max(1, maxX - minX);
+                const rootH = Math.max(1, maxY - minY);
+
+                const OOXML_MAX_COORD = 27273042;
+                const maxDimPx = Math.max(rootW, rootH);
+                // 動態縮小 scale，確保 maxDimPx * scale <= OOXML_MAX_COORD
+                const COORD_SCALE = maxDimPx > 0
+                    ? Math.min(1000, Math.floor(OOXML_MAX_COORD / maxDimPx))
+                    : 1000;
+
+                const wInt = Math.min(OOXML_MAX_COORD, Math.max(10, Math.round(rootW * COORD_SCALE)));
+                const hInt = Math.min(OOXML_MAX_COORD, Math.max(10, Math.round(rootH * COORD_SCALE)));
+                
+                const localCmds = transformedCmds.map(cmd => {
+                    const newCmd = { ...cmd };
+                    ['x', 'y', 'x1', 'y1', 'x2', 'y2'].forEach(k => {
+                        if (newCmd[k] !== undefined) {
+                            const isX = k.startsWith('x');
+                            const origin = isX ? rootX : rootY;
+                            const limit = isX ? wInt : hInt;
+                            let val = Math.round((cmd[k] - origin) * COORD_SCALE);
+                            // 確保座標為非負數且在 wInt/hInt 邊界範圍內，防止 PPT 毀損
+                            newCmd[k] = Math.max(0, Math.min(limit, val));
+                        }
+                    });
+                    return newCmd;
+                });
+                const ooxmlCmdsXml = commandsToOoxmlPath(localCmds);
+
+                let custGeomXml = '';
+                if (ooxmlCmdsXml) {
+                    custGeomXml = `<a:custGeom>` +
+                        `<a:avLst/>` +
+                        `<a:gdLst/>` +
+                        `<a:ahLst/>` +
+                        `<a:cxLst/>` +
+                        `<a:rect l="0" t="0" r="${wInt}" b="${hInt}"/>` +
+                        `<a:pathLst>` +
+                        `<a:path w="${wInt}" h="${hInt}" fill="norm">${ooxmlCmdsXml}</a:path>` +
+                        `</a:pathLst>` +
+                        `</a:custGeom>`;
+                }
+
+                results.push({
+                    tagName: 'path',
+                    x: rootX,
+                    y: rootY,
+                    w: rootW,
+                    h: rootH,
+                    fill, stroke, strokeWidth, 
+                    fillOpacity, strokeOpacity,
+                    isDashed,
+                    isGradient, gradientInfo,
+                    custGeomXml,
+                    groupId
+                });
+            }
+
+            if (tagName !== 'text') {
+                for (const child of node.children) traverse(child);
+            }
+        }
+
+        for (const child of svg.children) traverse(child);
+
+        return {
+            viewBox: { width: svgW, height: svgH },
+            elements: results
+        };
+    }, layout); // 傳遞 layout 參數進瀏覽器環境
+
+    await page.close();
+
+    // 如果是內部啟動的瀏覽器則將其關閉
+    if (localBrowser) {
+        await localBrowser.close();
+    }
+
+    if (!parsedData || !parsedData.elements) {
+        return { replacements: {}, shapeCount: 0, nextPathCount: startPathCount };
+    }
+
+    // 3. 一一對應並生成 PowerPoint 原生物件
+    const W_IN = slideLayout.W_IN || 13.33;
+    const H_IN = slideLayout.H_IN || 7.5;
+    const W_PX = slideLayout.W_PX || 1920;
+    const H_PX = slideLayout.H_PX || 1080;
+
+    const toInX = (x) => x * W_IN / W_PX;
+    const toInY = (y) => y * H_IN / H_PX;
+    const toInW = (w) => Math.max(0.005, w * W_IN / W_PX);
+    const toInH = (h) => Math.max(0.005, h * H_IN / H_PX);
+
+    const replacements = {};
+    let pathCount = startPathCount;
+    let shapeCount = 0;
+
+    for (let index = 0; index < parsedData.elements.length; index++) {
+        const elem = parsedData.elements[index];
+        const { tagName, x, y, w, h, fill, stroke, strokeWidth, textInfo, textRuns, custGeomXml, isGradient, gradientInfo, fillOpacity, strokeOpacity, isDashed, groupId } = elem;
+
+        // 加強版命名：結合 elementId 確保全域唯一性，並保留 GRP_ 標記供群組化
+        const baseName = groupId ? `GRP_${elementId}_${groupId}_MEMBER_${index}` : `ITEM_${elementId}_${index}`;
+
+        const shapeOpts = {
+            x: toInX(x),
+            y: toInY(y),
+            w: toInW(w),
+            h: toInH(h),
+            objectName: baseName
+        };
+
+        // 投影片邊界守衛（最後防線）
+        const maxAllowedW = W_IN * 1.05;
+        const maxAllowedH = H_IN * 1.05;
+        if (shapeOpts.w > maxAllowedW || shapeOpts.h > maxAllowedH) {
+            console.warn(`  [BOUNDARY GUARD] ${baseName} 尺寸超出投影片 (${shapeOpts.w} x ${shapeOpts.h} IN)，已自動略過`);
+            continue;
+        }
+
+        if (fill === 'none') {
+            shapeOpts.fill = { type: 'none' };
+        } else if (isGradient && gradientInfo) {
+            shapeOpts.fill = {
+                type: 'gradient',
+                typeGradient: 'linear',
+                angle: gradientInfo.angle,
+                stops: gradientInfo.stops.map(st => ({
+                    offset: st.offset,
+                    color: st.color,
+                    transparency: st.opacity !== undefined ? Math.round((1 - st.opacity) * 100) : 0
+                }))
+            };
+        } else {
+            const transVal = fillOpacity !== undefined ? Math.round((1 - fillOpacity) * 100) : 0;
+            shapeOpts.fill = { 
+                color: fill,
+                transparency: Math.min(100, Math.max(0, transVal))
+            };
+        }
+
+        if (stroke !== 'none' && strokeWidth > 0) {
+            const lineTransVal = strokeOpacity !== undefined ? Math.round((1 - strokeOpacity) * 100) : 0;
+            shapeOpts.line = {
+                color: stroke,
+                width: Math.max(0.5, strokeWidth * 0.5), // 字體大小或邊線通常轉換後會稍大，乘 0.5 校準
+                transparency: Math.min(100, Math.max(0, lineTransVal)),
+                dashType: isDashed ? 'dash' : 'solid'
+            };
+        }
+
+        // 3.1 文字元素 (text)
+        if (tagName === 'text' && textInfo) {
+            const fontSizePt = Math.max(8, textInfo.fontSize * 0.5); // 將 px 轉 pt，通常為 0.5 倍
+            
+            let alignVal = 'left';
+            if (textInfo.textAnchor === 'middle') alignVal = 'center';
+            else if (textInfo.textAnchor === 'end') alignVal = 'right';
+
+            // 基於文字對齊與寬度係數的座標對齊
+            const rawW = w;
+            const rawH = h;
+            const boxW = rawW * 1.4;
+            const boxH = rawH * 1.25;
+
+            let boxX = x;
+            if (textInfo.textAnchor === 'middle') {
+                const centerX = x + rawW / 2;
+                boxX = centerX - (boxW / 2);
+            } else if (textInfo.textAnchor === 'end') {
+                const rightX = x + rawW;
+                boxX = rightX - boxW;
+            }
+
+            const boxY = y - (textInfo.fontSize * 0.08);
+
+            let textObjectName = baseName;
+            if (isGradient && gradientInfo) {
+                const textGradPlaceholder = `TEXT_GRAD_${pathCount++}`;
+                textObjectName = textGradPlaceholder;
+                
+                let gradFillXml = `<a:gradFill rotWithShape="1">` +
+                    `<a:gsLst>`;
+                gradientInfo.stops.forEach(st => {
+                    let offsetVal = st.offset;
+                    if (isNaN(offsetVal) || offsetVal === undefined || offsetVal === null) offsetVal = 0;
+                    const pos = Math.round(offsetVal * 100000);
+                    gradFillXml += `<a:gs pos="${pos}"><a:srgbClr val="${st.color}"/></a:gs>`;
+                });
+                gradFillXml += `</a:gsLst>`;
+                
+                let angleVal = gradientInfo.angle;
+                if (isNaN(angleVal) || angleVal === undefined || angleVal === null) angleVal = 90;
+                const angVal = Math.round(angleVal * 60000);
+                
+                gradFillXml += `<a:lin ang="${angVal}" scaled="1"/>` +
+                    `</a:gradFill>`;
+                
+                replacements[textGradPlaceholder] = gradFillXml;
+            }
+
+            const textOpts = {
+                x: toInX(boxX),
+                y: toInY(boxY), 
+                w: toInW(boxW), 
+                h: toInH(boxH),
+                fontSize: fontSizePt,
+                fontFace: 'Microsoft JhengHei',
+                bold: textInfo.bold,
+                align: alignVal,
+                margin: 0,
+                wrap: false,
+                valign: 'middle',
+                objectName: textObjectName
+            };
+
+            if (textRuns && textRuns.length > 1) {
+                const runs = textRuns.map(run => ({
+                    text: run.text,
+                    options: {
+                        color: run.color,
+                        bold: run.bold || textInfo.bold,
+                        fontFace: 'Microsoft JhengHei'
+                    }
+                }));
+                slide.addText(runs, textOpts);
+            } else {
+                textOpts.color = textInfo.color !== 'none' ? textInfo.color : '000000';
+                slide.addText(textInfo.content, textOpts);
+            }
+            shapeCount++;
+        }
+        
+        // 3.2 向量幾何路徑元素 (path)
+        else if (tagName === 'path') {
+            if (!custGeomXml) continue;
+
+            const placeholderName = `${baseName}_PATH_${pathCount++}`;
+            shapeOpts.objectName = placeholderName;
+
+            slide.addShape(pres.ShapeType.rect, shapeOpts);
+            replacements[placeholderName] = custGeomXml;
+            shapeCount++;
+        }
+    }
+
+    return { replacements, shapeCount, nextPathCount: pathCount };
+}
+
+module.exports = {
+    convertSvgToSlide
+};

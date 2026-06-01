@@ -1,4 +1,4 @@
-# PPT-Master COMMANDER [V3.6 Layout-Density SOP]
+# PPT-Maker COMMANDER [V3.6 Layout-Density SOP]
 
 ## 1. Multi-Gate Governance Protocol (SOP)
 任何 AI 在執行簡報生成任務時，必須嚴格遵守以下五個「物理斷點」，禁止跳躍執行。
@@ -49,8 +49,9 @@
        格式：每頁用【Slide N - 名稱】分段，列出版面類型、每個元素的渲染路徑與來源、文稿。
     2. `design_spec.json`：整體設計規格（主色調、style_tags、字型、哪幾頁需 AI 生圖）。
     3. `render_manifest.json`：engine.js 驅動主檔，以元素陣列描述每頁的完整物件清單。
-       元素類型：ooxml_text | ooxml_shape | ooxml_line | code_asset | ai_image | icon_asset | svg_decoration
-    4. `icon_design_plan.md`（**強制**）：凡 `render_manifest.json` 含任何 `icon_asset` 元素，
+       元素類型：ooxml_text | ooxml_shape | ooxml_line | code_asset | ai_image | icon_asset | svg_decoration | programmatic_vector (引擎內部統一轉大寫並去連字號如 PROGRAMMATIC_VECTOR，大小寫與連字號格式皆相容)
+       **[SVG 尺寸規範]**：所有以 `programmatic_vector` 或 `icon_asset` 引入的 SVG 檔案，根元素 `<svg>` 必須明確宣告 `width` 與 `height` 屬性（以與 `viewBox` 對應），避免引擎在無尺寸環境下渲染導致視口計算偏離與 CTM 雙重縮放問題。
+    4. `icon_design_plan.md`（**強制**）：凡 `render_manifest.json` 含任何 `icon_asset` 或 `programmatic_vector` 元素，
        AI 必須為每個圖示產出一條 Drawing Plan 記錄。
        格式範例：
        ```
@@ -137,6 +138,7 @@
     - `ai_image`    → `<p:pic>` 背景圖片物件（可移動，不可編輯內容）
     - `icon_asset`  → `<p:pic>` 向量圖片物件（可移動，不可編輯內容）
     - `svg_decoration` → `<p:pic>` 全版向量裝飾物件（可移動，不可編輯內容）
+    - `programmatic_vector` → `<p:grpSp>` / `<p:sp>` 原生向量物件（可移動且完全可編輯幾何、漸層與樣式）
 - **文字原生原則**：文字永遠走 OOXML 路徑，禁止截入圖片（零背景污染原則延伸），確保使用者在 PowerPoint 中仍可直接修改內容。
 
 ### [GATE 3.5] PPTX 最終截圖審核（Final Screenshot Audit）🆕

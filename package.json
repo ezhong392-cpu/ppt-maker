@@ -1,5 +1,5 @@
 {
-  "name": "ppt-master",
+  "name": "ppt-maker",
   "version": "9.3.0",
   "description": "Constraint-Driven Sandbox & Selective Rasterization Architecture",
   "main": "engine.js",

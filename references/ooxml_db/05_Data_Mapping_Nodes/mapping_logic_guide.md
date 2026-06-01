@@ -1,6 +1,6 @@
 # [05] 資料映射引擎 (Data Mapping Engines) - 核心運作邏輯
 
-本層級是 `ppt-master` 的「熱數據」核心，負責將高階設計參數轉換為低階的 OOXML 標籤。
+本層級是 `ppt-maker` 的「熱數據」核心，負責將高階設計參數轉換為低階的 OOXML 標籤。
 
 ## 1. 靜態映射 (Static Mapping)
 - **檔案**：`static_mapping.json`

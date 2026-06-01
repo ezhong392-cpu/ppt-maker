@@ -90,5 +90,5 @@ if __name__ == "__main__":
         if os.path.exists(f):
             miner.analyze_pptx(f)
     
-    output = r"d:\project\ppt\.agents\skills\ppt-master\references\ooxml_db\05_Data_Mapping_Nodes\aesthetic_archetypes.json"
+    output = r"d:\project\ppt\.agents\skills\ppt-maker\references\ooxml_db\05_Data_Mapping_Nodes\aesthetic_archetypes.json"
     miner.save(output)

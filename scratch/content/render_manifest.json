@@ -4,78 +4,12 @@
       "id": 1,
       "title": "Title Slide",
       "elements": [
-        { "type": "code_asset", "id": "bg_1", "description": "Glassmorphism Mesh Background", "z_index": 0, "rect": [0, 0, 1920, 1080] },
-        { "type": "svg_decoration", "id": "dec_1", "description": "Classical Border Frame", "z_index": 1, "rect": [0, 0, 1920, 1080] },
-        { "type": "ooxml_text", "id": "title_1", "content": "European Economic & Social Evolution", "rect": [200, 400, 1520, 150], "style": { "fontSize": 80, "bold": true, "color": "#2C3E50", "align": "center" } },
-        { "type": "ooxml_text", "id": "sub_1", "content": "歐洲經濟與社會結構的歷史演變：從莊園到工廠", "rect": [200, 560, 1520, 80], "style": { "fontSize": 36, "color": "#E67E22", "align": "center" } }
-      ]
-    },
-    {
-      "id": 2,
-      "title": "Medieval Manorial System",
-      "elements": [
-        { "type": "ooxml_text", "id": "title_2", "content": "中世紀莊園：自給自足的經濟單位", "rect": [100, 50, 1720, 100], "style": { "fontSize": 44, "bold": true, "color": "#2C3E50" } },
-        { "type": "icon_asset", "id": "icon_castle", "name": "castle", "rect": [100, 200, 300, 300] },
-        { "type": "ooxml_text", "id": "text_2", "content": "• 莊園土地三分法：領主保有地、隸農份地、公地\n• 自給自足經濟：內部生產所有生活必需品\n• 領主絕對權力：行政與司法權的壟斷", "rect": [450, 200, 1370, 400], "style": { "fontSize": 28, "lineHeight": 1.5 } },
-        { "type": "svg_decoration", "id": "dec_manor", "description": "Abstract Manor Map Diagram", "z_index": -1, "rect": [1200, 600, 600, 400] }
-      ]
-    },
-    {
-      "id": 3,
-      "title": "Institutionalized Oppression",
-      "elements": [
-        { "type": "code_asset", "id": "bg_3", "description": "Dark Texture Gradient", "z_index": 0, "rect": [0, 0, 1920, 1080] },
-        { "type": "ooxml_text", "id": "title_3", "content": "制度化的壓迫與社會隔膜", "rect": [100, 50, 1720, 100], "style": { "fontSize": 44, "bold": true, "color": "#FFFFFF" } },
-        { "type": "ooxml_text", "id": "text_3", "content": "• 隸農 (Villein)：終身束縛於土地，喪失人身自由\n• 繁重賦稅：結婚稅、繼承稅、家庭稅等\n• 社會特徵：人口流動率極低，呈現高度孤立與隔膜", "rect": [100, 200, 1720, 400], "style": { "fontSize": 28, "color": "#ECF0F1", "lineHeight": 1.5 } },
-        { "type": "svg_decoration", "id": "icon_chain", "description": "Stylized Iron Chain", "rect": [1400, 200, 400, 800] }
-      ]
-    },
-    {
-      "id": 4,
-      "title": "The Reformation",
-      "elements": [
-        { "type": "ooxml_text", "id": "title_4", "content": "宗教改革：信仰的獨立與解放", "rect": [100, 50, 1720, 100], "style": { "fontSize": 44, "bold": true, "color": "#2C3E50", "align": "center" } },
-        { "type": "icon_asset", "id": "icon_bible", "name": "open-book", "rect": [810, 200, 300, 300] },
-        { "type": "ooxml_text", "id": "text_4", "content": "• 挑戰權威：馬丁·路德「因信稱義」，否定教會中介\n• 思想解放：強調個人宗教理性與《聖經》最高權威\n• 教會世俗化：反抗教會對財富與政治的壟斷", "rect": [200, 550, 1520, 400], "style": { "fontSize": 28, "align": "center", "lineHeight": 1.5 } },
-        { "type": "svg_decoration", "id": "dec_light", "description": "Spiritual Light Burst Rays", "z_index": -1, "rect": [0, 0, 1920, 1080] }
-      ]
-    },
-    {
-      "id": 5,
-      "title": "Reconstructing Ethics",
-      "elements": [
-        { "type": "ooxml_text", "id": "title_5", "content": "倫理重構與資本主義精神", "rect": [100, 50, 1720, 100], "style": { "fontSize": 44, "bold": true, "color": "#2C3E50" } },
-        { "type": "ooxml_text", "id": "text_5", "content": "• 天職觀 (Calling)：加爾文「命運預定論」，鼓勵世俗奮鬥\n• 經濟轉向：打破禁慾主義，為資本主義提供道德正當性\n• 教會近代化：促使天主教會內部改革與規範化", "rect": [100, 200, 1000, 600], "style": { "fontSize": 28, "lineHeight": 1.8 } },
-        { "type": "svg_decoration", "id": "dec_path", "description": "Abstract Ethical Path Connection", "rect": [1100, 200, 700, 700] }
-      ]
-    },
-    {
-      "id": 6,
-      "title": "Industrial Revolution",
-      "elements": [
-        { "type": "ooxml_text", "id": "title_6", "content": "工業革命：動力與技術的爆發", "rect": [100, 50, 1720, 100], "style": { "fontSize": 44, "bold": true, "color": "#2C3E50" } },
-        { "type": "icon_asset", "id": "icon_engine", "name": "factory", "rect": [1400, 100, 400, 400] },
-        { "type": "ooxml_text", "id": "text_6", "content": "• 蒸汽機革命：瓦特改良技術，解決能源瓶頸\n• 生產模式轉型：從勞力密集轉向資本密集\n• 運輸爆發：鐵路與鋼鐵業的聯動成長", "rect": [100, 200, 1200, 400], "style": { "fontSize": 28, "lineHeight": 1.8 } },
-        { "type": "svg_decoration", "id": "dec_gears", "description": "Interlocking Rotating Gears", "rect": [0, 600, 1920, 480] }
-      ]
-    },
-    {
-      "id": 7,
-      "title": "Factory System",
-      "elements": [
-        { "type": "code_asset", "id": "bg_7", "description": "Industrial Mesh Background", "z_index": 0, "rect": [0, 0, 1920, 1080] },
-        { "type": "ooxml_text", "id": "title_7", "content": "工廠體系與階級兩極化", "rect": [100, 50, 1720, 100], "style": { "fontSize": 44, "bold": true, "color": "#2C3E50" } },
-        { "type": "ooxml_text", "id": "text_7", "content": "• 嚴格紀律：時間與工作的精確控制（12-16 小時工時）\n• 都市化挑戰：人口湧入導致貧民窟與公共衛生危機\n• 階級對立：資產階級與無產階級的出現與貧富差距", "rect": [100, 200, 1720, 400], "style": { "fontSize": 28, "lineHeight": 1.5 } },
-        { "type": "svg_decoration", "id": "dec_factory", "description": "Industrial Factory Skyline", "rect": [0, 700, 1920, 380] }
-      ]
-    },
-    {
-      "id": 8,
-      "title": "Conclusion",
-      "elements": [
-        { "type": "ooxml_text", "id": "title_8", "content": "現代社會結構的奠基", "rect": [100, 400, 1720, 100], "style": { "fontSize": 54, "bold": true, "color": "#2C3E50", "align": "center" } },
-        { "type": "ooxml_text", "id": "text_8", "content": "從農業依賴到工業現代化的歷史跨越\n結構性變遷塑造了今日西方文明的骨架", "rect": [100, 550, 1720, 200], "style": { "fontSize": 32, "align": "center" } },
-        { "type": "svg_decoration", "id": "dec_tree", "description": "Tree of Progress Growing", "z_index": -1, "rect": [0, 0, 1920, 1080] }
+        { "type": "SLIDE_BG_COLOR", "id": "bg_1", "color": "#FFFFFF" },
+        { "type": "icon_asset", "id": "icon_presentation", "name": "presentation", "rect": [200, 390, 300, 300] },
+        { "type": "ooxml_text", "id": "title_1", "content": "ppt-maker", "rect": [560, 380, 1160, 120], "style": { "fontSize": 80, "bold": true, "color": "#003366", "align": "left" } },
+        { "type": "ooxml_text", "id": "sub_1", "content": "極致簡報藝術 V4.0 (Vision-First Design)", "rect": [560, 510, 1160, 60], "style": { "fontSize": 32, "color": "#1A1A1A", "align": "left" } },
+        { "type": "ooxml_text", "id": "body_1", "content": "專為開發者設計的資產驅動型簡報編譯器", "rect": [560, 580, 1160, 50], "style": { "fontSize": 24, "color": "#7F8C8D", "align": "left" } },
+        { "type": "ooxml_shape", "id": "line_1", "ooxml": { "shapeType": "rect", "x_px": 560, "y_px": 650, "w_px": 300, "h_px": 8, "style": "background-color: #00FFD1;" } }
       ]
     }
   ]

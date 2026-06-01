@@ -5,7 +5,7 @@ from pptx import Presentation
 
 # 設定路徑
 TEMPLATE_DIR = r'd:\project\ppt\簡報範本訓練集'
-SKILL_DIR = r'd:\project\ppt\.agents\skills\ppt-master'
+SKILL_DIR = r'd:\project\ppt\.agents\skills\ppt-maker'
 LOG_FILE = os.path.join(SKILL_DIR, 'references', 'ingested_samples.json')
 INTELLIGENCE_FILE = os.path.join(SKILL_DIR, 'references', 'design-intelligence.md')
 

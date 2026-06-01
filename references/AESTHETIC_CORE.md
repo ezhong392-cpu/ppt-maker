@@ -1,6 +1,6 @@
-# PPT-MASTER AESTHETIC CORE (V2.3 Narrative Poster Edition)
+# PPT-MAKER AESTHETIC CORE (V2.3 Narrative Poster Edition)
 > [!IMPORTANT]
-> **本文件為 PPT-Master 渲染引擎之美學靈魂。**
+> **本文件為 PPT-Maker 渲染引擎之美學靈魂。**
 > AI 在設計 slides/*.js 時，**每一頁都必須查閱並遵守**此處的黃金比例、安全邊界、佈局模型與場景色調。
 
 ---

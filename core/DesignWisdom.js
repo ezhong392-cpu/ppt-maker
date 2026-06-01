@@ -1,7 +1,7 @@
 const CONST = require('./constants');
 
 /**
- * PPT-MASTER V2.1 Design Wisdom (Semantic Mapping Engine)
+ * PPT-MAKER V2.1 Design Wisdom (Semantic Mapping Engine)
  * 職責：決定「誰是標題、誰是內文」，並動態計算字級。
  */
 class DesignWisdom {

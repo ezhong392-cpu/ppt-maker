@@ -1,5 +1,5 @@
 /**
- * PPT-MASTER Harvester (V3.0 Sovereign Render Decision Edition)
+ * PPT-MAKER Harvester (V3.0 Sovereign Render Decision Edition)
  * 職責：無頭瀏覽器精確截圖。
  *
  * ── V3.0 新增 ──────────────────────────────────────────────────

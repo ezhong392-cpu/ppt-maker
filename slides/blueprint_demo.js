@@ -1,12 +1,12 @@
 /**
- * PPT-MASTER V2.2 Demo Slide: Hybrid Mastery (混合大師)
+ * PPT-MAKER V2.2 Demo Slide: Hybrid Mastery (混合大師)
  * 職責：展示 V2.2 的畫布平衡演算法與底層氛圍噴繪能力。
  */
 module.exports = {
   fillSlide: (renderer) => {
     // 🎭 V2.2 混合大師：只需提供內容，設計層次交給引擎與 DesignWisdom
     renderer.useBlueprint({
-      title: "PPT-MASTER V2.2 混合大師架構",
+      title: "PPT-MAKER V2.2 混合大師架構",
       subtitle: "NotebookLM 級美學與 PPT 原生編輯權的完美共存",
       items: [
         "1. 內容鎖定：所有文字強制標記為 Native OOXML，保證 100% 可編輯。",

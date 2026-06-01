@@ -1,5 +1,5 @@
 /**
- * PPT-MASTER Engine (V3.0 Sovereign Render Decision Edition)
+ * PPT-MAKER Engine (V3.0 Sovereign Render Decision Edition)
  * 職責：全案調度中心。
  *
  * ── V3.0 新增 ──────────────────────────────────────────────────
@@ -21,6 +21,9 @@ const fs = require('fs');
 const path = require('path');
 const PptxGenJS = require('pptxgenjs');
 const Harvester = require('./core/harvester');
+const SvgPptxEngine = require('./utils/svg_to_pptx_engine');
+const { postProcessPptx } = require('./utils/svg_to_ooxml');
+const SvgAiPreprocessor = require('./utils/svg_ai_preprocessor');
 
 class Engine {
     constructor() {
@@ -103,7 +106,7 @@ class Engine {
                 const finalAlpha = (1 - currentTrans) * alpha;
                 shape.fill.transparency = Math.round((1 - finalAlpha) * 100);
             } else {
-                shape.fill = { color: 'FFFFFF', transparency: Math.round((1 - alpha) * 100) };
+                shape.fill = { type: 'none' };
             }
         }
 
@@ -215,12 +218,6 @@ class Engine {
         } catch (e) { return hexColor; }
     }
 
-    /**
-     * [V3.0] Manifest-Driven Executor
-     * 讀取 AI 的 render_manifest.json，照單執行。不做任何判斷。
-     * @param {string} manifestPath - render_manifest.json 的路徑
-     * @param {string} outputFileName - 輸出的 pptx 檔名
-     */
     async compileManifest(manifestPath, outputFileName = 'presentation.pptx') {
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
         console.log(`🏗️ [Engine V3.0] 讀取 AI manifest (${manifest.slides.length} 頁)...`);
@@ -251,8 +248,6 @@ class Engine {
         };
 
         // [V3.1 Fix] 全清截圖快取（不限副檔名）
-        // 修復：舊版 --compile 模式留下的黑底 PNG 若不清除，
-        // 會被新版 --manifest 模式的同名 ID 誤用，造成新舊指令互相干擾。
         if (fs.existsSync(this.tempDir)) {
             const old = fs.readdirSync(this.tempDir);
             old.forEach(f => fs.unlinkSync(path.join(this.tempDir, f)));
@@ -266,181 +261,264 @@ class Engine {
 
         // 已完成的截圖群組快取（同一 screenshotGroup 只截一次）
         const screenshotGroupCache = {};
+        
+        // 向量轉換需要的共用變數與生命週期
+        const replacements = {};
+        let pathCount = 0;
+        let sharedBrowser = null;
 
-        for (const slideData of manifest.slides) {
-            const slide = pres.addSlide();
-            console.log(`\n📋 [Engine] 第 ${slideData.slideIdx + 1} 頁：${slideData.slideName || ''}`);
+        try {
+            const { chromium } = require('playwright');
+            sharedBrowser = await chromium.launch({ headless: true });
 
-            // [V3.1] 預先收集本頁的 SLIDE_BG_COLOR，供 harvestAtmosphereGroup 使用
-            const slideBgColor = (slideData.elements.find(e => e.renderAs === 'SLIDE_BG_COLOR')?.color || 'FFFFFF').replace('#', '');
+            for (const slideData of manifest.slides) {
+                const slide = pres.addSlide();
+                // 原生白底防禦原則
+                slide.background = { color: 'FFFFFF' };
+                console.log(`\n📋 [Engine] 第 ${slideData.slideIdx + 1} 頁：${slideData.slideName || ''}`);
 
-            for (const elem of slideData.elements) {
-                switch (elem.renderAs) {
+                // [V3.1] 預先收集本頁的 SLIDE_BG_COLOR，供 harvestAtmosphereGroup 使用
+                const slideBgColor = (slideData.elements.find(e => e.renderAs === 'SLIDE_BG_COLOR')?.color || 'FFFFFF').replace('#', '');
 
-                    // ── 投影片底色 ──────────────────────────────────
-                    case 'SLIDE_BG_COLOR':
-                        slide.background = { color: (elem.color || '000000').replace('#', '') };
-                        console.log(`  [BG]  ${elem.id} → slide.background #${elem.color}`);
-                        break;
+                for (const elem of slideData.elements) {
+                    const renderAs = (elem.renderAs || '').toUpperCase().replace(/-/g, '_');
+                    switch (renderAs) {
 
-                    // ── 氛圍層群組截圖（一組共用一張）──────────────
-                    case 'SCREENSHOT_ATMOSPHERE': {
-                        const group = elem.screenshotGroup;
-                        if (!group) { console.warn(`  [WARN] ${elem.id} 缺少 screenshotGroup`); break; }
+                        // ── 投影片底色 ──────────────────────────────────
+                        case 'SLIDE_BG_COLOR': {
+                            const bgCol = (elem.color || 'FFFFFF').replace('#', '');
+                            slide.background = { color: bgCol || 'FFFFFF' };
+                            console.log(`  [BG]  ${elem.id} → slide.background #${bgCol || 'FFFFFF'}`);
+                            break;
+                        }
 
-                        if (!screenshotGroupCache[group]) {
-                            const assetPath = path.join(this.outputPath, 'assets', `${group}.png`);
-                            if (fs.existsSync(assetPath)) {
-                                slide.addImage({ path: assetPath, x: 0, y: 0, w: W_IN, h: H_IN });
-                                screenshotGroupCache[group] = assetPath;
-                                console.log(`  [ATM] ✅ 使用預截資產: ${group}.png`);
-                            } else {
-                                console.warn(`  [ATM] ❌ 找不到預截資產: ${assetPath}`);
+                        // ── 程式化向量轉換 ───────────────────────────────
+                        case 'PROGRAMMATIC_VECTOR': {
+                            const o = elem.ooxml || {};
+                            let svgPath = o.path;
+                            if (!svgPath) {
+                                console.warn(`  [WARN] ${elem.id} 缺少 SVG 路徑`);
+                                break;
                             }
-                        } else {
-                            console.log(`  [ATM] ⏭️  ${elem.id} 已由群組 ${group} 涵蓋`);
-                        }
-                        break;
-                    }
 
-                    // ── 單一元素精確截圖 ─────────────────────────────
-                    case 'SCREENSHOT_SINGLE': {
-                        const o = elem.ooxml || {};
-                        const assetPath = path.join(this.outputPath, 'assets', `${elem.id}.png`);
-                        if (fs.existsSync(assetPath)) {
+                            // 執行 AI 預處理層相容性轉譯
+                            try {
+                                svgPath = await SvgAiPreprocessor.preprocessSVG(svgPath);
+                            } catch (prepErr) {
+                                console.warn(`  [WARN] SVG 預處理失敗，使用原始檔案。原因: ${prepErr.message}`);
+                            }
+
+                            console.log(`  [VEC] 正在解析並原生化向量圖 ${elem.id} (${svgPath})...`);
+                            const layout = {
+                                x_px: o.x_px || 0,
+                                y_px: o.y_px || 0,
+                                w_px: o.w_px || 1920,
+                                h_px: o.h_px || 1080
+                            };
+                            const slideLayout = { W_IN, H_IN, W_PX, H_PX };
+                            const result = await SvgPptxEngine.convertSvgToSlide(
+                                slide,
+                                pres,
+                                svgPath,
+                                layout,
+                                slideLayout,
+                                sharedBrowser,
+                                elem.id,
+                                pathCount
+                            );
+                            
+                            // 合併 replacements
+                            Object.assign(replacements, result.replacements);
+                            pathCount = result.nextPathCount;
+                            console.log(`  [VEC] ✅ 向量圖 ${elem.id} 已分解為 ${result.shapeCount} 個原生物件`);
+                            break;
+                        }
+
+                        // ── 氛圍層群組截圖（一組共用一張）──────────────
+                        case 'SCREENSHOT_ATMOSPHERE': {
+                            const group = elem.screenshotGroup;
+                            if (!group) { console.warn(`  [WARN] ${elem.id} 缺少 screenshotGroup`); break; }
+
+                            if (!screenshotGroupCache[group]) {
+                                const assetPath = path.join(this.outputPath, 'assets', `${group}.png`);
+                                if (fs.existsSync(assetPath)) {
+                                    slide.addImage({ path: assetPath, x: 0, y: 0, w: W_IN, h: H_IN });
+                                    screenshotGroupCache[group] = assetPath;
+                                    console.log(`  [ATM] ✅ 使用預截資產: ${group}.png`);
+                                } else {
+                                    console.warn(`  [ATM] ❌ 找不到預截資產: ${assetPath}`);
+                                }
+                            } else {
+                                console.log(`  [ATM] ⏭️  ${elem.id} 已由群組 ${group} 涵蓋`);
+                            }
+                            break;
+                        }
+
+                        // ── 單一元素精確截圖 ─────────────────────────────
+                        case 'SCREENSHOT_SINGLE': {
+                            const o = elem.ooxml || {};
+                            const assetPath = path.join(this.outputPath, 'assets', `${elem.id}.png`);
+                            if (fs.existsSync(assetPath)) {
+                                slide.addImage({
+                                    path: assetPath,
+                                    x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
+                                    w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
+                                });
+                                console.log(`  [SGL] ✅ 使用預截資產: ${elem.id}.png`);
+                            } else {
+                                console.warn(`  [SGL] ❌ 找不到預截資產: ${assetPath}`);
+                            }
+                            break;
+                        }
+
+                        // ── OOXML 原生形狀 ───────────────────────────────
+                        case 'OOXML_SHAPE': {
+                            const o = elem.ooxml || {};
+                            const shapeKey = SHAPE_MAP[o.shapeType] || 'rect';
+                            
+                            // [V3.1] 主動解析 style 字串中的進階屬性 (陰影、圓角、透明色)
+                            const parsed = this._parseCssToShape(o.style || '', o);
+                            
+                            const shapeOpts = {
+                                x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
+                                w: toInX(o.w_px || 100), h: toInY(o.h_px || 100),
+                                ...parsed // 覆蓋解析出的屬性 (fill, line, rectRadius, shadow)
+                            };
+
+                            // 1. 繪製主體
+                            slide.addShape(pres.ShapeType[shapeKey] || pres.ShapeType.rect, shapeOpts);
+
+                            // 2. [V3.1] 處理單邊邊框拆解 (矩形 + 線條)
+                            if (parsed.borderSides) {
+                                Object.entries(parsed.borderSides).forEach(([side, lineOpt]) => {
+                                    const lineShape = {
+                                        line: lineOpt,
+                                        x: shapeOpts.x, y: shapeOpts.y,
+                                        w: shapeOpts.w, h: shapeOpts.h
+                                    };
+                                    // 調整線條座標使其僅顯示在該側
+                                    if (side === 'left')   { lineShape.w = 0.01; }
+                                    if (side === 'right')  { lineShape.x += shapeOpts.w; lineShape.w = 0.01; }
+                                    if (side === 'top')    { lineShape.h = 0.01; }
+                                    if (side === 'bottom') { lineShape.y += shapeOpts.h; lineShape.h = 0.01; }
+                                    
+                                    slide.addShape(pres.ShapeType.line, lineShape);
+                                });
+                            }
+
+                            console.log(`  [SHP] ${elem.id} → ${shapeKey} fill:#${shapeOpts.fill?.color || 'N/A'} shadow:${!!shapeOpts.shadow}`);
+                            break;
+                        }
+
+                        // ── OOXML 原生文字 ───────────────────────────────
+                        case 'OOXML_TEXT': {
+                            const t = elem.ooxml || {};
+                            const content = String(t.content || '');
+                            const lines = content.split('\n');
+                            const blocks = lines.map((l, i) => ({
+                                text: l, options: { breakLine: i < lines.length - 1 }
+                            }));
+                            const numLines = lines.length;
+                            const lineH = t.lineHeight || 1.2;
+                            const minH = (t.fontSize_px || 24) * numLines * lineH * 1.4;
+                            const effectiveH = Math.max(t.h_px || 60, minH);
+
+                            const textOpts = {
+                                x: toInX(t.x_px || 0), y: toInY(t.y_px || 0),
+                                w: toInX(t.w_px || 400), h: toInY(effectiveH),
+                                fontSize: toPt(t.fontSize_px || 24),
+                                color: (t.color || 'FFFFFF').replace('#', ''),
+                                fontFace: t.fontFace || 'Microsoft JhengHei',
+                                align: t.align || 'left',
+                                bold: t.bold || false,
+                                valign: 'top', wrap: true, margin: 0,
+                                lineSpacingMultiple: lineH,
+                                paraSpaceAfter: 0, paraSpaceBefore: 0,
+                            };
+
+                            // [NEW] 文字透明度支援
+                            if (t.transparency !== undefined) {
+                                textOpts.transparency = t.transparency;
+                            }
+
+                            slide.addText(blocks, textOpts);
+                            console.log(`  [TXT] ${elem.id} → "${content.slice(0,20)}..." (transp:${t.transparency || 0}%)`);
+                            break;
+                        }
+
+                        // ── 嵌入圖片 ─────────────────────────────────────
+                        case 'OOXML_IMAGE': {
+                            const o = elem.ooxml || {};
+                            if (!o.path || !fs.existsSync(o.path)) {
+                                console.warn(`  [IMG] ❌ ${elem.id} 圖片不存在或未指定路徑: ${o.path}`);
+                                break;
+                            }
                             slide.addImage({
-                                path: assetPath,
+                                path: o.path,
                                 x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
                                 w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
                             });
-                            console.log(`  [SGL] ✅ 使用預截資產: ${elem.id}.png`);
-                        } else {
-                            console.warn(`  [SGL] ❌ 找不到預截資產: ${assetPath}`);
-                        }
-                        break;
-                    }
-
-                    // ── OOXML 原生形狀 ───────────────────────────────
-                    case 'OOXML_SHAPE': {
-                        const o = elem.ooxml || {};
-                        const shapeKey = SHAPE_MAP[o.shapeType] || 'rect';
-                        
-                        // [V3.1] 主動解析 style 字串中的進階屬性 (陰影、圓角、透明色)
-                        const parsed = this._parseCssToShape(o.style || '', o);
-                        
-                        const shapeOpts = {
-                            x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
-                            w: toInX(o.w_px || 100), h: toInY(o.h_px || 100),
-                            ...parsed // 覆蓋解析出的屬性 (fill, line, rectRadius, shadow)
-                        };
-
-                        // 1. 繪製主體
-                        slide.addShape(pres.ShapeType[shapeKey] || pres.ShapeType.rect, shapeOpts);
-
-                        // 2. [V3.1] 處理單邊邊框拆解 (矩形 + 線條)
-                        if (parsed.borderSides) {
-                            Object.entries(parsed.borderSides).forEach(([side, lineOpt]) => {
-                                const lineShape = {
-                                    line: lineOpt,
-                                    x: shapeOpts.x, y: shapeOpts.y,
-                                    w: shapeOpts.w, h: shapeOpts.h
-                                };
-                                // 調整線條座標使其僅顯示在該側
-                                if (side === 'left')   { lineShape.w = 0.01; }
-                                if (side === 'right')  { lineShape.x += shapeOpts.w; lineShape.w = 0.01; }
-                                if (side === 'top')    { lineShape.h = 0.01; }
-                                if (side === 'bottom') { lineShape.y += shapeOpts.h; lineShape.h = 0.01; }
-                                
-                                slide.addShape(pres.ShapeType.line, lineShape);
-                            });
+                            console.log(`  [IMG] ✅ ${elem.id}`);
+                            break;
                         }
 
-                        console.log(`  [SHP] ${elem.id} → ${shapeKey} fill:#${shapeOpts.fill?.color || 'N/A'} shadow:${!!shapeOpts.shadow}`);
-                        break;
-                    }
-
-                    // ── OOXML 原生文字 ───────────────────────────────
-                    case 'OOXML_TEXT': {
-                        const t = elem.ooxml || {};
-                        const content = String(t.content || '');
-                        const lines = content.split('\n');
-                        const blocks = lines.map((l, i) => ({
-                            text: l, options: { breakLine: i < lines.length - 1 }
-                        }));
-                        const numLines = lines.length;
-                        const lineH = t.lineHeight || 1.2;
-                        const minH = (t.fontSize_px || 24) * numLines * lineH * 1.4;
-                        const effectiveH = Math.max(t.h_px || 60, minH);
-
-                        const textOpts = {
-                            x: toInX(t.x_px || 0), y: toInY(t.y_px || 0),
-                            w: toInX(t.w_px || 400), h: toInY(effectiveH),
-                            fontSize: toPt(t.fontSize_px || 24),
-                            color: (t.color || 'FFFFFF').replace('#', ''),
-                            fontFace: t.fontFace || 'Microsoft JhengHei',
-                            align: t.align || 'left',
-                            bold: t.bold || false,
-                            valign: 'top', wrap: true, margin: 0,
-                            lineSpacingMultiple: lineH,
-                            paraSpaceAfter: 0, paraSpaceBefore: 0,
-                        };
-
-                        // [NEW] 文字透明度支援
-                        if (t.transparency !== undefined) {
-                            textOpts.transparency = t.transparency;
+                        // ── 向量圖示 (SVG) ──────────────────────────────────
+                        case 'ICON_ASSET':
+                        case 'SVG_DECORATION': {
+                            const o = elem.ooxml || {};
+                            const assetPath = path.join(this.outputPath, 'assets', `${elem.id}.svg`);
+                            if (fs.existsSync(assetPath)) {
+                                slide.addImage({
+                                    path: assetPath,
+                                    x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
+                                    w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
+                                });
+                                console.log(`  [SVG] ✅ 嵌入向量資產: ${elem.id}.svg`);
+                            } else {
+                                console.warn(`  [SVG] ❌ 找不到向量資產: ${assetPath}`);
+                            }
+                            break;
                         }
 
-                        slide.addText(blocks, textOpts);
-                        console.log(`  [TXT] ${elem.id} → "${content.slice(0,20)}..." (transp:${t.transparency || 0}%)`);
-                        break;
+                        // ── 跳過 ─────────────────────────────────────────
+                        case 'SKIP':
+                            console.log(`  [SKP] ${elem.id} → 跳過`);
+                            break;
+
+                        default:
+                            console.warn(`  [WARN] 未知 renderAs: ${renderAs}，元素: ${elem.id}`);
                     }
-
-                    // ── 嵌入圖片 ─────────────────────────────────────
-                    case 'OOXML_IMAGE': {
-                        const o = elem.ooxml || {};
-                        slide.addImage({
-                            path: o.path,
-                            x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
-                            w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
-                        });
-                        console.log(`  [IMG] ${elem.id}`);
-                        break;
-                    }
-
-                    // ── 向量圖示 (SVG) ──────────────────────────────────
-                    case 'ICON_ASSET':
-                    case 'SVG_DECORATION': {
-                        const o = elem.ooxml || {};
-                        const assetPath = path.join(this.outputPath, 'assets', `${elem.id}.svg`);
-                        if (fs.existsSync(assetPath)) {
-                            slide.addImage({
-                                path: assetPath,
-                                x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
-                                w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
-                            });
-                            console.log(`  [SVG] ✅ 嵌入向量資產: ${elem.id}.svg`);
-                        } else {
-                            console.warn(`  [SVG] ❌ 找不到向量資產: ${assetPath}`);
-                        }
-                        break;
-                    }
-
-                    // ── 跳過 ─────────────────────────────────────────
-                    case 'SKIP':
-                        console.log(`  [SKP] ${elem.id} → 跳過`);
-                        break;
-
-                    default:
-                        console.warn(`  [WARN] 未知 renderAs: ${elem.renderAs}，元素: ${elem.id}`);
                 }
             }
-        }
 
-        const finalPath = path.join(this.outputPath, outputFileName);
-        await pres.writeFile({ fileName: finalPath });
-        console.log(`\n✅ [Engine V3.0] 編譯完成: ${finalPath}`);
-        await Harvester.close();
-        return finalPath;
+            const finalPath = path.join(this.outputPath, outputFileName);
+            try {
+                await pres.writeFile({ fileName: finalPath });
+            } catch (writeErr) {
+                throw new Error(`[Engine] pres.writeFile 失敗，後處理已中止: ${writeErr.message}`);
+            }
+            console.log(`\n✅ [Engine V3.0] 初始 PPTX 寫入完成，準備執行向量後處理...`);
+
+            // 執行後處理 (OOXML 向量與文字漸層後置替換)
+            if (Object.keys(replacements).length > 0) {
+                console.log(`🔧 [Engine] 執行後處理替換，共 ${Object.keys(replacements).length} 個物件...`);
+                try {
+                    await postProcessPptx(finalPath, replacements);
+                } catch (postErr) {
+                    console.error(`❌ [Engine] 後處理（custGeom 替換）失敗，PPTX 可能不完整！`);
+                    console.error(`   原因: ${postErr.message}`);
+                    // 不 rethrow，保留初始 PPTX 供 debug
+                }
+            }
+
+            console.log(`\n🎉 [Engine V3.0] 編譯完成: ${finalPath}`);
+            return finalPath;
+        } finally {
+            if (sharedBrowser) {
+                await sharedBrowser.close();
+            }
+            await Harvester.close();
+        }
     }
 
     /**
@@ -532,6 +610,7 @@ class Engine {
         const auditDir = path.join(this.outputPath, 'audits');
         const tempDir = path.join(this.outputPath, 'temp');
         if (!fs.existsSync(auditDir)) fs.mkdirSync(auditDir, { recursive: true });
+        if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
 
         await Harvester.init();
         for (const slideData of manifest.slides) {
@@ -543,9 +622,20 @@ class Engine {
 
             const auditOutputPath = path.join(auditDir, `audit_slide_${slideData.slideIdx + 1}.png`);
             await Harvester.harvestSingleElement(`file://${auditSandboxPath}`, '#canvas', auditOutputPath);
+
+
+            // 生成整張投影片的複合型 SVG 審核檔 (audit_slide_{n}.svg)
+            try {
+                const auditSvgPath = path.join(auditDir, `audit_slide_${slideData.slideIdx + 1}.svg`);
+                const svgContent = this.generateAuditSvg(slideData, tempDir);
+                fs.writeFileSync(auditSvgPath, svgContent, 'utf8');
+                console.log(`  [AUDIT] ✅ SVG 審核圖已保存：${path.basename(auditSvgPath)}`);
+            } catch (svgErr) {
+                console.error(`  [AUDIT] ❌ 生成 SVG 審核圖失敗:`, svgErr.message);
+            }
         }
         await Harvester.close();
-        console.log(`✅ [Engine V3.5.1] 合成審核圖已完成，存放於: ${auditDir}`);
+        console.log(`✅ [Engine V3.5.1] 合成審核圖已完成 (PNG/HTML/SVG)，存放於: ${auditDir}`);
     }
 
     /**
@@ -612,6 +702,17 @@ class Engine {
             return `<img src="${assetPath}" style="position:absolute; left:${o.x_px || 0}px; top:${o.y_px || 0}px; width:${o.w_px || 100}px; height:${o.h_px || 100}px; z-index:${e.zIndex || 800};">`;
         }).join('\n');
 
+        // 6. [NEW] 處理程式化向量原生轉換 (PROGRAMMATIC_VECTOR)
+        const progElements = slideData.elements.filter(e => e.renderAs === 'PROGRAMMATIC_VECTOR');
+        const progHtml = progElements.map(e => {
+            const o = e.ooxml || {};
+            let src = o.path || '';
+            if (src && !src.startsWith('http') && !src.startsWith('file:')) {
+                src = `file:///${src.replace(/\\/g, '/')}`;
+            }
+            return `<img src="${src}" style="position:absolute; left:${o.x_px || 0}px; top:${o.y_px || 0}px; width:${o.w_px || 100}px; height:${o.h_px || 100}px; z-index:${e.zIndex || 900};">`;
+        }).join('\n');
+
         return `
 <!DOCTYPE html>
 <html>
@@ -633,11 +734,86 @@ class Engine {
         ${shapeHtml}
         ${assetHtml}
         ${svgHtml}
+        ${progHtml}
         ${textHtml}
         <div class="audit-tag">V3.5.3 FULL AUDIT | SLIDE ${slideData.slideIdx + 1}</div>
     </div>
 </body>
 </html>`;
+    }
+
+    /**
+     * 生成審核用 SVG，將整頁的所有元素包裝成一個標準 SVG 圖檔，方便使用者高保真預覽。
+     */
+    generateAuditSvg(slideData, tempDir) {
+        // 1. 處理背景色
+        const bgElem = slideData.elements.find(e => e.renderAs === 'SLIDE_BG_COLOR');
+        const bgColor = bgElem ? bgElem.color || '#0A0F24' : '#0A0F24';
+
+        let svgBody = `<rect width="1920" height="1080" fill="${bgColor}" />\n`;
+
+        // 按元素渲染排序 (大約依照 zIndex)
+        const sortedElems = [...slideData.elements].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+
+        for (const elem of sortedElems) {
+            const renderAs = (elem.renderAs || '').toUpperCase();
+            const o = elem.ooxml || {};
+
+            // ── A. 裝飾背景或單一資產 ──
+            if (renderAs === 'SCREENSHOT_ATMOSPHERE' || renderAs === 'SCREENSHOT_SINGLE' || renderAs === 'OOXML_IMAGE') {
+                const assetPath = renderAs === 'OOXML_IMAGE' ? o.path : path.join(this.outputPath, 'assets', `${elem.screenshotGroup || elem.id}.png`);
+                if (fs.existsSync(assetPath)) {
+                    // 將實體 PNG 轉換成 inline base64 嵌入 SVG 確保可移植性
+                    const base64 = fs.readFileSync(assetPath).toString('base64');
+                    svgBody += `<image href="data:image/png;base64,${base64}" x="${o.x_px || 0}" y="${o.y_px || 0}" width="${o.w_px || 1920}" height="${o.h_px || 1080}" />\n`;
+                }
+            }
+            // ── B. 原生形狀 ──
+            else if (renderAs === 'OOXML_SHAPE') {
+                // 從 style 中解析 background-color
+                let fill = '#FFFFFF';
+                const colorMatch = (o.style || '').match(/background-color\s*:\s*([^;]+)/);
+                if (colorMatch) fill = colorMatch[1].trim();
+                
+                svgBody += `<rect x="${o.x_px || 0}" y="${o.y_px || 0}" width="${o.w_px || 100}" height="${o.h_px || 100}" fill="${fill}" />\n`;
+            }
+            // ── C. 向量圖示 (ICON_ASSET / SVG_DECORATION) ──
+            else if (renderAs === 'ICON_ASSET' || renderAs === 'SVG_DECORATION') {
+                const assetPath = path.join(this.outputPath, 'assets', `${elem.id}.svg`);
+                if (fs.existsSync(assetPath)) {
+                    let inlineSvg = fs.readFileSync(assetPath, 'utf8');
+                    // 移除 xml 宣告
+                    inlineSvg = inlineSvg.replace(/<\?xml[^>]*\?>/gi, '').trim();
+                    // 將 inline SVG 放入 <svg> 容器內作定位
+                    svgBody += `<g transform="translate(${o.x_px || 0}, ${o.y_px || 0}) scale(${(o.w_px || 100) / 1000}, ${(o.h_px || 100) / 900})">\n${inlineSvg}\n</g>\n`;
+                }
+            }
+            // ── D. 程式化向量原生轉換 (PROGRAMMATIC_VECTOR) ──
+            else if (renderAs === 'PROGRAMMATIC_VECTOR') {
+                let src = o.path || '';
+                if (fs.existsSync(src)) {
+                    // 將實體 SVG 轉換成 base64 編碼，使用 <image> 標籤進行完美沙盒縮放
+                    const base64 = fs.readFileSync(src).toString('base64');
+                    svgBody += `<image href="data:image/svg+xml;base64,${base64}" x="${o.x_px || 0}" y="${o.y_px || 0}" width="${o.w_px || 100}" height="${o.h_px || 100}" />\n`;
+                }
+            }
+            // ── E. 原生文字 (OOXML_TEXT) ──
+            else if (renderAs === 'OOXML_TEXT') {
+                const fontColor = o.color ? (o.color.startsWith('#') ? o.color : '#' + o.color) : '#FFFFFF';
+                const fontSize = o.fontSize_px || 24;
+                const fontWeight = o.bold ? 'bold' : 'normal';
+                const textAnchor = o.align === 'center' ? 'middle' : (o.align === 'right' ? 'end' : 'start');
+                const xPos = o.align === 'center' ? (o.x_px || 0) + (o.w_px || 0) / 2 : (o.align === 'right' ? (o.x_px || 0) + (o.w_px || 0) : (o.x_px || 0));
+                
+                const lines = String(o.content || '').split('\n');
+                svgBody += `<text x="${xPos}" y="${o.y_px || 0}" fill="${fontColor}" font-family="Microsoft JhengHei, sans-serif" font-size="${fontSize}" font-weight="${fontWeight}" text-anchor="${textAnchor}">\n`;
+                lines.forEach((l, idx) => {
+                    svgBody += `  <tspan x="${xPos}" dy="${idx === 0 ? fontSize : fontSize * (o.lineHeight || 1.2)}">${l}</tspan>\n`;
+                });
+                svgBody += `</text>\n`;
+            }
+        }
+        return `<svg viewBox="0 0 1920 1080" width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">\n${svgBody}</svg>`;
     }
 
     /**

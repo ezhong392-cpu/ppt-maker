@@ -1,5 +1,5 @@
 /**
- * PPT-MASTER Renderer (V2.2 Computational Aristocracy)
+ * PPT-MAKER Renderer (V2.2 Computational Aristocracy)
  * 職責：原子化渲染引擎。負責將設計藍圖轉化為可被收割或編譯的抽象 Buffer。
  * 核心策略：混合渲染 (Hybrid Rendering) - 鎖定內容編輯權，收割大氣美感。
  */

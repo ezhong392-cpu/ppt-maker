@@ -1,6 +1,6 @@
 # [協議] VECTOR-FIRST 向量優先渲染治理規範 (V1.0)
 
-本規範旨在優化 PPT-Master 渲染引擎的產出品質，透過「顯式標記」技術，最大化 PowerPoint 原生向量物件的比例，減少不必要的截圖位元圖。
+本規範旨在優化 PPT-Maker 渲染引擎的產出品質，透過「顯式標記」技術，最大化 PowerPoint 原生向量物件的比例，減少不必要的截圖位元圖。
 
 ---
 
@@ -78,11 +78,12 @@ renderer.rect({
 
 | 層級 | 方式 | 適用場景 | PPTX 物件 |
 |---|---|---|---|
-| 第一層 | OOXML 原生 | 文字、形狀、漸層、線條 | `<p:sp>` 完全可編輯 |
-| 第二層 | 程式碼截圖 PNG | 複雜圖示、材質裝飾 | `<p:pic>` 獨立物件 |
+| 第一層 | OOXML 原生 | 文字、形狀、簡單漸層、線條 | `<p:sp>` 完全可編輯 |
+| 第 1.5 層 | 程式化向量轉換 | 具複雜漸層與幾何的 SVG 圖示與插圖 | `<p:grpSp>` / `<p:sp>` 完全可編輯原生幾何與漸層 |
+| 第二層 | 程式碼截圖 PNG | 複雜裝飾、不規則模糊發光特效 | `<p:pic>` 獨立去背物件 |
 | 第三層 | AI 生圖 | 照片級場景、複雜光影 | `<p:pic>` 背景物件 |
 
-**決策原則**：能走第一層就不走第二層，能走第二層就不走第三層。
+**決策原則**：優先考慮第一層與第 1.5 層以保持原生可編輯性與高還原度；若具備極度複雜的特效則採用第二層；若為具象實景則使用第三層。
 
 ### 圖像使用決策矩陣（四象限 V2.0）
 
@@ -114,7 +115,7 @@ renderer.rect({
 |---|---|---|---|
 | 🅰 AI 生圖 | `ai_image` | **1 次** | 必須通過前審核三問 + 後審核三問（見 COMMANDER GATE 2） |
 | 🅱 程式碼截圖 | `code_asset` / `svg_decoration` | 無限制 | 透明去背、不含文字 |
-| 🅲 SVG Icon | `icon_asset` | 建議 ≤ 2 | 必須走完 ICON_ENGINE Stage 0→1→2，並在 icon_design_plan.md 留記錄 |
+| 🅲 SVG Icon | `icon_asset` / `programmatic_vector` | 建議 ≤ 3 | 優先使用 `programmatic_vector` 以維持向量可編輯性，若含有 Conic-gradient、Mesh 漸層等無法支援的 CSS 特效，則 Fallback 至 `icon_asset` (PNG) 截圖。必須於 `icon_design_plan.md` 留記錄。 |
 | 🅳 OOXML 原生 | `ooxml_*` | 無限制 | 永遠第一優先 |
 
 ### AI 生圖決策三問

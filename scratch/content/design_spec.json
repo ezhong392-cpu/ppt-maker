@@ -1,17 +1,17 @@
 {
-  "theme": "Historical Evolution / Premium Academic",
-  "primary_color": "#2C3E50",
-  "secondary_color": "#E67E22",
-  "accent_color": "#D35400",
-  "background_base": "#FDFEFE",
+  "theme": "Developer Premium / Light Luxury",
+  "primary_color": "#003366",
+  "secondary_color": "#1A1A1A",
+  "accent_color": "#00FFD1",
+  "background_base": "#FFFFFF",
   "fonts": {
-    "title": "Inter",
-    "body": "Roboto"
+    "title": "Microsoft JhengHei",
+    "body": "Microsoft JhengHei"
   },
-  "style_tags": ["Elegant", "Layered Depth", "Glassmorphism-Native-Hybrid", "Vibrant-Historical"],
+  "style_tags": ["Clean", "Minimal", "Vector-First"],
   "ai_image_requests": [],
   "global_decorations": {
-    "header_line": true,
+    "header_line": false,
     "footer_page_number": true
   }
 }

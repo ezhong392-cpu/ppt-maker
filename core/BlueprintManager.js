@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * PPT-MASTER V2.1 Blueprint Manager (RAG Layout Engine)
+ * PPT-MAKER V2.1 Blueprint Manager (RAG Layout Engine)
  * 職責：從資料庫中檢索專業佈局，支援動態插槽擴充。
  */
 class BlueprintManager {

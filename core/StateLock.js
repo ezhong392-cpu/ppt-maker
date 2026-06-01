@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * PPT-MASTER V2.1 State Lock (Immutable Snapshot Engine)
+ * PPT-MAKER V2.1 State Lock (Immutable Snapshot Engine)
  * 職責：存儲與讀取已鎖定的物理座標，確保 1:1 編譯。
  */
 class StateLock {

@@ -1,5 +1,5 @@
 /**
- * PPT-MASTER Core Constants (DNA)
+ * PPT-MAKER Core Constants (DNA)
  * 核心物理基因：定義 1920x1080 投影片的絕對規格。
  */
 

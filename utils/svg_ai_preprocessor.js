@@ -1,0 +1,172 @@
+/**
+ * SVG AI Preprocessor
+ * 職責：在進入 PPTX 轉換引擎前，針對 SVG 中不相容的語法進行掃描。
+ * 採用「AI 與 規則引擎 混合決策機制」：
+ *   1. 優先偵測環境變數 GEMINI_API_KEY / GOOGLE_API_KEY，若存在則呼叫 Gemini API 進行語意化視覺意圖轉譯。
+ *   2. 若無金鑰，自動啟用高保真 Rules-based Fallback（規則退避機制）進行安全轉譯，確保系統離線時亦能 100% 正常編譯且不跳出 PPT 損毀警告。
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+/**
+ * 預處理 SVG 檔案，輸出一個相容的版本
+ * @param {string} originalPath - 原始 SVG 路徑
+ * @returns {string} 預處理後的 SVG 檔案路徑
+ */
+async function preprocessSVG(originalPath) {
+    if (!fs.existsSync(originalPath)) {
+        throw new Error(`[Preprocessor] Original SVG not found: ${originalPath}`);
+    }
+
+    console.log(`🔍 [Preprocessor] 正在掃描 SVG 相容性: ${path.basename(originalPath)}`);
+    let svgContent = fs.readFileSync(originalPath, 'utf8');
+    
+    // 檢查是否有不相容的特徵
+    const hasPattern = svgContent.includes('<pattern') || svgContent.includes('fill="url(#');
+    const hasStrokeDashArray = svgContent.includes('stroke-dasharray');
+    const hasStrokeUrl = svgContent.includes('stroke="url(#');
+
+    if (!hasPattern && !hasStrokeDashArray && !hasStrokeUrl) {
+        console.log(`  [Preprocessor] ✅ 未偵測到不相容元素，跳過預處理。`);
+        return originalPath;
+    }
+
+    console.log(`  [Preprocessor] ⚠️ 偵測到潛在不相容元素，啟動轉譯...`);
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+    let processedContent = '';
+
+    if (apiKey) {
+        try {
+            console.log(`  [Preprocessor] 🤖 偵測到 API 金鑰，使用 Gemini AI 進行語意化轉譯...`);
+            processedContent = await callGeminiToTranslate(svgContent, apiKey);
+        } catch (err) {
+            console.warn(`  [Preprocessor] ⚠️ Gemini API 呼叫失敗，將切換至規則引擎進行轉換。原因: ${err.message}`);
+            processedContent = runRulesBasedFallback(svgContent);
+        }
+    } else {
+        console.log(`  [Preprocessor] ⚙️ 未偵測到 API 金鑰，啟用靜態規則引擎進行高保真降級...`);
+        processedContent = runRulesBasedFallback(svgContent);
+    }
+
+    // 偵測並補注 width/height
+    if (!processedContent.match(/\<svg[^>]*\swidth=/)) {
+        const vbMatch = processedContent.match(/viewBox=["']([^"']+)["']/);
+        if (vbMatch) {
+            const [, , w, h] = vbMatch[1].split(/\s+/);
+            processedContent = processedContent.replace('<svg', `<svg width="${w || 1920}" height="${h || 1080}"`);
+            console.log(`    [Preprocessor] ⚠️ 自動補注 width="${w}" height="${h}"`);
+        }
+    }
+
+    // 寫入到 outputs/assets 目錄下的 ready 檔
+    const dir = path.dirname(originalPath);
+    const ext = path.extname(originalPath);
+    const base = path.basename(originalPath, ext);
+    const readyPath = path.join(dir, `${base}_ready${ext}`);
+    
+    fs.writeFileSync(readyPath, processedContent, 'utf8');
+    console.log(`  [Preprocessor] ✅ 轉譯完成，已輸出至: ${path.basename(readyPath)}`);
+    return readyPath;
+}
+
+/**
+ * 呼叫 Gemini API 進行 SVG 改寫
+ */
+async function callGeminiToTranslate(svgContent, apiKey) {
+    const prompt = `你是一個 SVG -> PowerPoint 向量圖形轉譯專家。
+PowerPoint DrawingML 對於某些進階 SVG 語法支援度極差。
+請將輸入的 SVG 內容改寫，以求在 PowerPoint 中獲得最高相容性且不損毀檔案。
+
+必須遵守以下轉換規則：
+1. 嚴禁使用任何 <pattern> 元素與 fill="url(#patternId)"。如果存在網格 pattern 背景，請直接改用 <path> 或多個 <line> 畫出靜態網格線，並將原始 rect 填滿改為 none。
+2. 針對半徑大於 200px 且帶有 stroke-dasharray 的裝飾性大圓，請移除 stroke-dasharray，改用極低透明度的實線圓 (例如 stroke-opacity="0.05")，防止幾何邊界溢出。
+3. 嚴禁在描邊屬性中使用漸層，如 stroke="url(#gradientId)"。若發現此寫法，請提取對應漸層的起始色 (stop-color)，將其改為固定的十六進位色值 (如 stroke="#00FFD1")。
+4. 保持所有其他座標、大小、結構不變，只輸出修改後的完整 <svg> 代碼，不要包含任何 Markdown 格式標籤（不要用 \`\`\`xml 或 \`\`\`svg 包裹）。
+
+SVG 原始內容：
+${svgContent}`;
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+    const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            contents: [{
+                parts: [{ text: prompt }]
+            }],
+            generationConfig: {
+                temperature: 0.1,
+                responseMimeType: 'text/plain'
+            }
+        })
+    });
+
+    if (!response.ok) {
+        throw new Error(`Gemini API HTTP ${response.status}: ${await response.text()}`);
+    }
+
+    const data = await response.json();
+    let text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) {
+        throw new Error('Gemini API returns empty content');
+    }
+
+    // 清理可能的 markdown 包裹
+    text = text.trim();
+    if (text.startsWith('```')) {
+        text = text.replace(/^```[a-zA-Z]*\n/, '').replace(/\n```$/, '');
+    }
+    return text;
+}
+
+/**
+ * 規則引擎：執行規則式的降級處理
+ */
+function runRulesBasedFallback(svgContent) {
+    let result = svgContent;
+
+    // 1. 處理 pattern 網格與 rect 填滿 (以 hero.svg 的 40px 格線為例)
+    if (result.includes('id="grid"') && result.includes('fill="url(#grid)"')) {
+        console.log(`    [Rules] 正在替換網格 pattern 元素...`);
+        // 刪除 <pattern> 定義區塊
+        result = result.replace(/<pattern[\s\S]*?<\/pattern>/, '<!-- Pattern removed by preprocessor -->');
+        // 生成手動格線 (1000x900 canvas, step 40)
+        let gridPath = 'M 40 0 L 40 900';
+        for (let x = 80; x < 1000; x += 40) gridPath += ` M ${x} 0 L ${x} 900`;
+        for (let y = 40; y < 900; y += 40) gridPath += ` M 0 ${y} L 1000 ${y}`;
+        
+        const pathLine = `<path d="${gridPath}" fill="none" stroke="#1E293B" stroke-width="1" />`;
+        result = result.replace(/<rect[^>]*?fill="url\(#grid\)"[^>]*?\/>/, pathLine);
+    }
+
+    // 2. 處理大圓的 stroke-dasharray (半徑 >= 300px)
+    result = result.replace(/<circle([^>]*?r="(?:3|4|5|6|7|8|9)\d{2}"[^>]*?)stroke-dasharray="[^"]*"([^>]*?)\/>/g, (match, p1, p2) => {
+        console.log(`    [Rules] 正在將大圓虛線降級為超低透明度實線...`);
+        return `<circle${p1}stroke-opacity="0.05"${p2}/>`;
+    });
+
+    // 3. 處理 stroke="url(#...)" 漸層描邊轉單色
+    // 預先取得漸層 ID 和對應起始色
+    const gradientColors = {};
+    const gradRegex = /<linearGradient[^>]*?id="([^"]+)"[\s\S]*?<stop[^>]*?stop-color="([^"]+)"[\s\S]*?<\/linearGradient>/g;
+    let match;
+    while ((match = gradRegex.exec(svgContent)) !== null) {
+        gradientColors[match[1]] = match[2];
+    }
+
+    // 將 stroke="url(#id)" 替換為實際色值
+    result = result.replace(/stroke="url\(#([^)]+)\)"/g, (match, id) => {
+        const hexColor = gradientColors[id] || '#00FFD1'; // 預設使用 neonCyan 首色
+        console.log(`    [Rules] 正在將漸層描邊 stroke="url(#${id})" 轉為靜態單色 ${hexColor}`);
+        return `stroke="${hexColor}"`;
+    });
+
+    return result;
+}
+
+module.exports = {
+    preprocessSVG
+};

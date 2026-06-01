@@ -1,5 +1,5 @@
 /**
- * PPT-MASTER Aesthetic Toolkit (V1.0)
+ * PPT-MAKER Aesthetic Toolkit (V1.0)
  * 職責：中心化美學計算工具，提供色彩解析、編碼轉換與對比度校驗。
  * 遵循 SOLID 原則：將視覺邏輯與渲染行為解耦。
  */
