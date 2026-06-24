@@ -10,26 +10,46 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * 預處理 SVG 檔案，輸出一個相容的版本
+ * 預處理 SVG 檔案，輸出一個相容的副本版本
  * @param {string} originalPath - 原始 SVG 路徑
- * @returns {string} 預處理後的 SVG 檔案路徑
+ * @param {string} projectPath - 專案根目錄
+ * @returns {string} 預處理或複製後的工作副本 SVG 檔案路徑
  */
-async function preprocessSVG(originalPath) {
+async function preprocessSVG(originalPath, projectPath) {
     if (!fs.existsSync(originalPath)) {
         throw new Error(`[Preprocessor] Original SVG not found: ${originalPath}`);
     }
 
-    console.log(`🔍 [Preprocessor] 正在掃描 SVG 相容性: ${path.basename(originalPath)}`);
+    const baseName = path.basename(originalPath, path.extname(originalPath));
+    const workingCopiesDir = path.join(projectPath, 'outputs', 'assets', 'working_copies');
+    if (!fs.existsSync(workingCopiesDir)) {
+        fs.mkdirSync(workingCopiesDir, { recursive: true });
+    }
+    const workPath = path.join(workingCopiesDir, `${baseName}_work.svg`);
+
+    console.log(`🔍 [Preprocessor] 正在處理 SVG 並建立工作副本: ${path.basename(originalPath)}`);
     let svgContent = fs.readFileSync(originalPath, 'utf8');
     
     // 檢查是否有不相容的特徵
     const hasPattern = svgContent.includes('<pattern') || svgContent.includes('fill="url(#');
     const hasStrokeDashArray = svgContent.includes('stroke-dasharray');
     const hasStrokeUrl = svgContent.includes('stroke="url(#');
+    
+    // V4.0 新增不相容特徵：全域 opacity, stop-opacity 漸層透明度, 多色 tspan, transform 變換
+    const hasOpacity = /opacity\s*=\s*['"]0\.\d+['"]/.test(svgContent);
+    const hasStopOpacity = /stop-opacity\s*=\s*['"]0\.\d+['"]/.test(svgContent);
+    const hasTspan = svgContent.includes('<tspan');
+    const hasTransform = svgContent.includes('transform=');
+    const hasImageClipPath = svgContent.includes('<image') && (svgContent.includes('clip-path') || svgContent.includes('<clipPath'));
 
-    if (!hasPattern && !hasStrokeDashArray && !hasStrokeUrl) {
-        console.log(`  [Preprocessor] ✅ 未偵測到不相容元素，跳過預處理。`);
-        return originalPath;
+    if (hasImageClipPath) {
+        console.warn(`  [Preprocessor] ⚠️ 偵測到 <image> 與 clip-path/clipPath 組合，此圖案將在轉換引擎中進行高保真 Playwright 截圖裁切處理。`);
+    }
+
+    if (!hasPattern && !hasStrokeDashArray && !hasStrokeUrl && !hasOpacity && !hasStopOpacity && !hasTspan && !hasTransform && !hasImageClipPath) {
+        console.log(`  [Preprocessor] ✅ 未偵測到不相容元素，直接複製原檔至工作副本。`);
+        fs.writeFileSync(workPath, svgContent, 'utf8');
+        return workPath;
     }
 
     console.log(`  [Preprocessor] ⚠️ 偵測到潛在不相容元素，啟動轉譯...`);
@@ -59,15 +79,10 @@ async function preprocessSVG(originalPath) {
         }
     }
 
-    // 寫入到 outputs/assets 目錄下的 ready 檔
-    const dir = path.dirname(originalPath);
-    const ext = path.extname(originalPath);
-    const base = path.basename(originalPath, ext);
-    const readyPath = path.join(dir, `${base}_ready${ext}`);
-    
-    fs.writeFileSync(readyPath, processedContent, 'utf8');
-    console.log(`  [Preprocessor] ✅ 轉譯完成，已輸出至: ${path.basename(readyPath)}`);
-    return readyPath;
+    // 寫入到 outputs/assets/working_copies 目錄下的 work 檔
+    fs.writeFileSync(workPath, processedContent, 'utf8');
+    console.log(`  [Preprocessor] ✅ 轉譯完成，已輸出至工作副本: ${path.basename(workPath)}`);
+    return workPath;
 }
 
 /**
@@ -128,18 +143,50 @@ ${svgContent}`;
 function runRulesBasedFallback(svgContent) {
     let result = svgContent;
 
-    // 1. 處理 pattern 網格與 rect 填滿 (以 hero.svg 的 40px 格線為例)
-    if (result.includes('id="grid"') && result.includes('fill="url(#grid)"')) {
-        console.log(`    [Rules] 正在替換網格 pattern 元素...`);
-        // 刪除 <pattern> 定義區塊
-        result = result.replace(/<pattern[\s\S]*?<\/pattern>/, '<!-- Pattern removed by preprocessor -->');
-        // 生成手動格線 (1000x900 canvas, step 40)
-        let gridPath = 'M 40 0 L 40 900';
-        for (let x = 80; x < 1000; x += 40) gridPath += ` M ${x} 0 L ${x} 900`;
-        for (let y = 40; y < 900; y += 40) gridPath += ` M 0 ${y} L 1000 ${y}`;
-        
-        const pathLine = `<path d="${gridPath}" fill="none" stroke="#1E293B" stroke-width="1" />`;
-        result = result.replace(/<rect[^>]*?fill="url\(#grid\)"[^>]*?\/>/, pathLine);
+    // 1. 處理 pattern 網格與 rect 填滿 (支援標準 pattern 白名單：grid, dotGrid, stripeH, stripeV, stripeDiag, hexGrid)
+    const patternPattern = /id="(grid|dotGrid|stripeH|stripeV|stripeDiag|hexGrid)"/;
+    if (patternPattern.test(result)) {
+        const matchPattern = result.match(patternPattern);
+        const patternId = matchPattern[1];
+        if (result.includes(`fill="url(#${patternId})"`)) {
+            console.log(`    [Rules] 正在替換網格 pattern 元素 (ID: ${patternId})...`);
+            // 移除特定 ID 的 <pattern> 區塊
+            const patternBlockRegex = new RegExp(`<pattern[^>]*?id="${patternId}"[\\s\\S]*?<\\/pattern>`);
+            result = result.replace(patternBlockRegex, '<!-- Pattern removed by preprocessor -->');
+            
+            // 根據不同的 pattern 樣式生成手動線條 (1000x900 canvas)
+            let gridPath = '';
+            if (patternId === 'grid' || patternId === 'dotGrid') {
+                const step = 40;
+                gridPath = 'M 40 0 L 40 900';
+                for (let x = 80; x < 1000; x += step) gridPath += ` M ${x} 0 L ${x} 900`;
+                for (let y = 40; y < 900; y += step) gridPath += ` M 0 ${y} L 1000 ${y}`;
+            } else if (patternId === 'stripeH') {
+                const step = 20;
+                gridPath = 'M 0 20 L 1000 20';
+                for (let y = 40; y < 900; y += step) gridPath += ` M 0 ${y} L 1000 ${y}`;
+            } else if (patternId === 'stripeV') {
+                const step = 20;
+                gridPath = 'M 20 0 L 20 900';
+                for (let x = 40; x < 1000; x += step) gridPath += ` M ${x} 0 L ${x} 900`;
+            } else if (patternId === 'stripeDiag') {
+                const step = 30;
+                gridPath = 'M -900 0 L 1000 1900';
+                for (let offset = -900; offset < 1000; offset += step) {
+                    gridPath += ` M ${offset} 0 L ${offset + 900} 900`;
+                }
+            } else if (patternId === 'hexGrid') {
+                // 六角網格使用簡化蜂巢線條模擬或多條對角與水平線組合，此處採用標準網格作為防禦性 Fallback
+                const step = 50;
+                gridPath = 'M 50 0 L 50 900';
+                for (let x = 100; x < 1000; x += step) gridPath += ` M ${x} 0 L ${x} 900`;
+                for (let y = 50; y < 900; y += step) gridPath += ` M 0 ${y} L 1000 ${y}`;
+            }
+
+            const pathLine = `<path d="${gridPath}" fill="none" stroke="#1E293B" stroke-width="1" />`;
+            const fillPatternRegex = new RegExp(`<rect[^>]*?fill="url\\(#${patternId}\\)"[^>]*?\\/>`);
+            result = result.replace(fillPatternRegex, pathLine);
+        }
     }
 
     // 2. 處理大圓的 stroke-dasharray (半徑 >= 300px)

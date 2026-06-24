@@ -1,4 +1,4 @@
-# [協議] VECTOR-FIRST 向量優先渲染治理規範 (V1.0)
+# [協議] VECTOR-FIRST 向量優先渲染治理規範 (V4.1)
 
 本規範旨在優化 PPT-Maker 渲染引擎的產出品質，透過「顯式標記」技術，最大化 PowerPoint 原生向量物件的比例，減少不必要的截圖位元圖。
 
@@ -48,21 +48,30 @@
 AI 代理人必須嚴格遵循以下「先查再標」三部曲，嚴禁憑直覺或訓練數據進行標記：
 
 ### 第一步：屬性檢索 (The Search)
-當 AI 打算將某個 CSS 樣式標註為 `native` 前，**必須**使用以下工具檢索實體資料庫：
-- **路徑**：`/references/ooxml_db/`
-- **動作**：執行 `grep -r "[CSS屬性]" references/ooxml_db/` 或閱讀 `INDEX.md`。
+當 AI 決定某個元素之渲染路徑前，**必須**依照以下優先級檢索：
+1. **最優先查**：`references/ooxml_db/AI_QUICK_LOOKUP.md` ➡️ STEP -1 速查表（30 秒可完成的決策過濾網）。
+2. **次之查**：對應配方 `references/ooxml_db/recipes/r1~r10` 的決策樹。
+3. **最後才**：執行 `grep -r "[CSS屬性]" references/ooxml_db/` 或閱讀全庫詳細搜尋。
 
 ### 第二步：證據比對 (The Matching)
-AI 必須在資料庫中找到對應的 PresentationML/DrawingML 標籤定義：
-- **範例**：若要標記 `filter: blur()`, 必須先找到 `<a:softEdge>` 之定義證據。
-- **原則**：**「無證據即不實 (No Evidence = No Native)」**。若查不到實體標籤對位，一律強制標記為 `complex`。
+AI 必須在資料庫或配方中找到對應的 PresentationML/DrawingML 標籤定義或原生屬性映射：
+- **範例**：若要標記 `filter: blur()`, 必須先找到 `<a:softEdge>` 或 `shadow.blur` 之定義證據 (r2)。
+- **原則**：**「無證據即不實 (No Evidence = No Native)」**。若查不到實體標籤對位或配方，一律強制標記為 `complex` / 走截圖路徑。
 
 ### 第三步：宣告與標記 (The Declaration)
-AI 在產生代碼時，必須在註解中**顯式呈現查驗證據路徑**：
+AI 在產生代碼或 manifest 時，必須**顯式呈現查驗證據與配方路徑**。
+特別是當 AI 宣告某元素「無法原生轉換，必須截圖/生圖」時，manifest 中的 `evidence` 欄位與代碼註解**必須強制包含以下佐證**：
+1. 查詢了哪個配方 (如 r3/r10 等)。
+2. 配方中的哪一個條件/屬性不符合 (如：conic-gradient 確實不支援)。
+3. 截圖是不得不採用的具體原因。
+
+**⚠️ 嚴禁只寫「radial-gradient ➡️ 截圖」等不含具體比對依據的模糊宣告。**
+
+代碼註解範例：
 ```javascript
-// [O1] 證據查驗：已於 references/ooxml_db/04_Drawing_ML/... 找到 <a:prstDash>
+// [O1] 證據查驗：已於 references/ooxml_db/recipes/r4_accent_shape.md 找到 OVAL + dashType='dash'
 // [O2] 決策：安全校驗通過，宣告為 native
-renderer.rect({
+renderer.circle({
     ...,
     dataset: { native: 'true' }
 });
@@ -113,10 +122,16 @@ renderer.rect({
 
 | 象限 | 渲染路徑 | 每頁上限 | 強制條件 |
 |---|---|---|---|
-| 🅰 AI 生圖 | `ai_image` | **1 次** | 必須通過前審核三問 + 後審核三問（見 COMMANDER GATE 2） |
-| 🅱 程式碼截圖 | `code_asset` / `svg_decoration` | 無限制 | 透明去背、不含文字 |
-| 🅲 SVG Icon | `icon_asset` / `programmatic_vector` | 建議 ≤ 3 | 優先使用 `programmatic_vector` 以維持向量可編輯性，若含有 Conic-gradient、Mesh 漸層等無法支援的 CSS 特效，則 Fallback 至 `icon_asset` (PNG) 截圖。必須於 `icon_design_plan.md` 留記錄。 |
-| 🅳 OOXML 原生 | `ooxml_*` | 無限制 | 永遠第一優先 |
+| 🅰 AI 生圖 | `ai_image` | **1 次** | **圖示類元素嚴禁使用此路徑**。僅限用於封面全幅場景背景或章節頁氛圍背景，且必須通過前審核三問 + 後審核三問。 |
+| 🅱 程式碼截圖 | `code_asset` | 無限制 | **限背景氛圍層使用**（全版 Mesh Gradient、毛玻璃等）。圖示類、幾何裝飾類禁止走此路徑。必須透明去背、不含文字。 |
+| 🅲 SVG Icon | `programmatic_vector` / `icon_asset` | 建議 ≤ 3 | **一律走 Icon Engine 自繪幾何 SVG**。**預設使用 `programmatic_vector`（優先，由轉譯器變更為 OOXML 原生向量物件）**。若轉換失敗，才允許作為 fallback 降級至 `icon_asset`，且 evidence 中必須記錄失敗原因。**禁止直接使用 PNG 截圖作為圖示**。 |
+| 🅳 OOXML 原生 | `ooxml_*` | 無限制 | 永遠第一優先。 |
+
+### SVG 打包禁令 (SVG Packaging Prohibition)
+任何 SVG 檔案中，根層級的子元素若為可被 `ooxml_shape` 表達的基礎幾何，必須拆出改為獨立的 OOXML 元素，禁止將基礎幾何包入 SVG 中整體渲染：
+- ❌ **違規範例**：`<svg><circle fill="#1D5FA6"/><path d="..."/></svg>`（其中的圓形 `<circle>` 應拆出為獨立 OOXML 元素）
+- ✅ **合規範例**：`ooxml_shape (ellipse)` + `programmatic_vector（僅包含複雜 <path> 的 SVG）`
+
 
 ### AI 生圖決策三問
 
@@ -172,4 +187,4 @@ renderer.rect({
 - **嚴禁污染**：禁止將非通用的技術細節寫入全域的 `SKILL.md` 或 `VECTOR_GOVERNANCE.md`。
 
 ---
- *Created: 2026-05-11 | Governance: TAG-FIRST-V4.2 | Registry: MODULAR-SCALING*
+ *Created: 2026-06-05 | Governance: TAG-FIRST-V4.1 | Registry: MODULAR-SCALING*

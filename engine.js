@@ -1,15 +1,16 @@
 /**
- * PPT-MAKER Engine (V3.0 Sovereign Render Decision Edition)
+ * PPT-MAKER Engine (V3.1.0 Sovereign Render Decision Edition)
  * 職責：全案調度中心。
+ *
+ * ── V3.1.0 新增 ────────────────────────────────────────────────
+ * - 修復 manifest、資產與 LibreOffice 路徑衝突。
+ * - 新增 _getEffectiveFontFace 語系分流機制 (中文字使用微軟正黑體，英數使用 Arial/指定字體)。
  *
  * ── V3.0 新增 ──────────────────────────────────────────────────
  * compileManifest(manifestPath):
  *   讀取 AI 在 GATE 2.5 寫下的 render_manifest.json，照單全收。
  *   不做任何渲染路徑判斷 ── 決策者是 AI，engine 只是執行者。
  *
- * ── V2.6 保留（向下相容）───────────────────────────────────────
- * compile(dataList):
- *   舊版自動編譯，保留供 legacy 使用。
  *
  * 座標換算基準 (LAYOUT_WIDE = 13.33" × 7.5"):
  *   toInX = px × 13.33 / 1920
@@ -24,6 +25,8 @@ const Harvester = require('./core/harvester');
 const SvgPptxEngine = require('./utils/svg_to_pptx_engine');
 const { postProcessPptx } = require('./utils/svg_to_ooxml');
 const SvgAiPreprocessor = require('./utils/svg_ai_preprocessor');
+const { cropImage } = require('./utils/image_processor');
+const { listUserImages } = require('./utils/user_image_resolver');
 
 class Engine {
     constructor() {
@@ -56,18 +59,24 @@ class Engine {
         return result;
     }
 
-    /**
-     * [V2.6] CJK-aware 字體選擇
-     * 中文內容強制用 Microsoft JhengHei，避免 Outfit/Inter 渲染亂碼
-     */
-    _getEffectiveFontFace(content, customStyle = '', optFontFace = '') {
-        // [V2.6] 統一使用 Microsoft JhengHei（Windows 內建，支援中英文）
-        // 原因：Outfit/Inter/Calibri 等非系統字體在 PowerPoint 中無法渲染
-        // Microsoft JhengHei 完整支援：
-        //   - CJK 繁體中文 ✓
-        //   - Basic Latin (英數) ✓
-        //   - 符號與標點 ✓
-        return 'Microsoft JhengHei';
+    // [V3.2] 動態字型優先級鏈：manifest 指定 > 範本 DNA > CJK/拉丁 fallback
+    _getEffectiveFontFace(content = '', manifestFont = '', dnaFont = '') {
+        if (manifestFont && manifestFont.trim()) return manifestFont.trim();
+        if (dnaFont && dnaFont.trim()) return dnaFont.trim();
+        return /[\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef]/.test(content) ? 'Microsoft JhengHei' : 'Arial';
+    }
+    _hasCJK(content = '') {
+        return /[\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef]/.test(content);
+    }
+
+    async _screenshotPptxWithLibreOffice(pptxPath, outputDir) {
+        const { execSync } = require('child_process');
+        const sofficePath = process.env.LIBRE_OFFICE_PATH
+            || 'C:\\Program Files\\LibreOffice\\program\\soffice.exe';
+        if (!fs.existsSync(sofficePath)) throw new Error(`找不到 LibreOffice: ${sofficePath}`);
+        fs.mkdirSync(outputDir, { recursive: true });
+        execSync(`"${sofficePath}" --headless --convert-to png "${pptxPath}" --outdir "${outputDir}"`, { stdio: 'inherit' });
+        return fs.readdirSync(outputDir).filter(f => f.endsWith('.png')).map(f => path.join(outputDir, f));
     }
 
     /**
@@ -224,9 +233,57 @@ class Engine {
         console.log(`   生成者: ${manifest.generatedBy} | 版本: ${manifest.version}`);
 
         const pres = new PptxGenJS();
-        pres.layout = 'LAYOUT_WIDE';
 
-        const W_IN = 13.33, H_IN = 7.5, W_PX = 1920, H_PX = 1080;
+        // 載入常數與經理人
+        const { PHYSICAL } = require('./core/constants');
+        const BlueprintManager = require('./core/BlueprintManager');
+        const ImageStrategyManager = require('./core/ImageStrategyManager');
+        ImageStrategyManager.load(this.projectPath);
+
+        // [V3.2] 讀取範本字型 DNA
+        const aestheticDna = BlueprintManager.loadAestheticDna(this.projectPath);
+        this._templateDnaFont = aestheticDna?.[0]?.primary_font || '';
+
+        // [V3.2] Emoji 過濾器
+        this._stripEmoji = str => (str || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE00}-\u{FEFF}]/gu, '');
+
+        // 讀取範本投影片尺寸 DNA
+        const templateDim = BlueprintManager.getDimensions(this.projectPath);
+        if (templateDim) {
+            // EMU 轉為英吋：1 英吋 = 914400 EMU
+            const templateCx = templateDim.w;
+            const templateCy = templateDim.h;
+            
+            PHYSICAL.INCH_W = parseFloat((templateCx / 914400).toFixed(4));
+            PHYSICAL.INCH_H = parseFloat((templateCy / 914400).toFixed(4));
+            
+            // 保持原本解析度比例來決定虛擬的寬高像素 (寬度基準通常維持 1920)
+            const ratio = templateCx / templateCy;
+            PHYSICAL.WIDTH = 1920;
+            PHYSICAL.HEIGHT = Math.round(1920 / ratio);
+            
+            console.log(`📐 [Engine] 成功繼承範本尺寸: ${PHYSICAL.INCH_W}" × ${PHYSICAL.INCH_H}" (EMU: ${templateCx}×${templateCy}), 映射虛擬像素: ${PHYSICAL.WIDTH}×${PHYSICAL.HEIGHT}`);
+        } else {
+            // 預設 16:9
+            PHYSICAL.WIDTH = 1920;
+            PHYSICAL.HEIGHT = 1080;
+            PHYSICAL.INCH_W = 13.33;
+            PHYSICAL.INCH_H = 7.5;
+        }
+
+        // 動態定義 PPTX layout 尺寸
+        pres.defineLayout({
+            name: 'TEMPLATE_LAYOUT',
+            width: PHYSICAL.INCH_W,
+            height: PHYSICAL.INCH_H
+        });
+        pres.layout = 'TEMPLATE_LAYOUT';
+
+        const W_IN = PHYSICAL.INCH_W;
+        const H_IN = PHYSICAL.INCH_H;
+        const W_PX = PHYSICAL.WIDTH;
+        const H_PX = PHYSICAL.HEIGHT;
+
         const toInX = (px) => Math.round(px * W_IN / W_PX * 10000) / 10000;
         const toInY = (px) => Math.round(px * H_IN / H_PX * 10000) / 10000;
         const toPt  = (px) => Math.max(8, Math.round(px * H_IN * 72 / H_PX));
@@ -239,8 +296,11 @@ class Engine {
             'roundRect':          'roundRect',
             'ellipse':            'ellipse',
             'oval':               'ellipse',
-            'line':               'line',
+            'OVAL':               'ellipse',
             'triangle':           'triangle',
+            'ISOSCELES_TRIANGLE':  'triangle',
+            'trapezoid':          'trapezoid',
+            'TRAPEZOID':          'trapezoid',
             'diamond':            'diamond',
             'star5':              'star5',
             'star6':              'star6',
@@ -282,6 +342,17 @@ class Engine {
 
                 for (const elem of slideData.elements) {
                     const renderAs = (elem.renderAs || '').toUpperCase().replace(/-/g, '_');
+                    
+                    // evidence 稽核
+                    const NON_OOXML = new Set(['ICON_ASSET','SVG_DECORATION','CODE_ASSET','AI_IMAGE','SCREENSHOT_ATMOSPHERE','SCREENSHOT_SINGLE']);
+                    if (NON_OOXML.has(renderAs) && !elem.evidence) {
+                        console.warn(`  [AUDIT-WARN] ${elem.id} (${renderAs}) 缺少 evidence 欄位`);
+                    }
+                    
+                    // 群組前綴命名支援：若該元素屬於某個群組，則將其 objectName 命名為 GRP_{groupId}_MEMBER_{elem.id}
+                    const baseName = elem.id;
+                    const objectName = elem.groupId ? `GRP_${elem.groupId}_MEMBER_${baseName}` : baseName;
+
                     switch (renderAs) {
 
                         // ── 投影片底色 ──────────────────────────────────
@@ -303,7 +374,7 @@ class Engine {
 
                             // 執行 AI 預處理層相容性轉譯
                             try {
-                                svgPath = await SvgAiPreprocessor.preprocessSVG(svgPath);
+                                svgPath = await SvgAiPreprocessor.preprocessSVG(svgPath, this.projectPath);
                             } catch (prepErr) {
                                 console.warn(`  [WARN] SVG 預處理失敗，使用原始檔案。原因: ${prepErr.message}`);
                             }
@@ -362,7 +433,8 @@ class Engine {
                                 slide.addImage({
                                     path: assetPath,
                                     x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
-                                    w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
+                                    w: toInX(o.w_px || 100), h: toInY(o.h_px || 100),
+                                    objectName: objectName
                                 });
                                 console.log(`  [SGL] ✅ 使用預截資產: ${elem.id}.png`);
                             } else {
@@ -374,16 +446,31 @@ class Engine {
                         // ── OOXML 原生形狀 ───────────────────────────────
                         case 'OOXML_SHAPE': {
                             const o = elem.ooxml || {};
-                            const shapeKey = SHAPE_MAP[o.shapeType] || 'rect';
+                            const rawShape = o.shapeType || 'rect';
+                            const shapeKey = SHAPE_MAP[rawShape]
+                                          || SHAPE_MAP[rawShape.toUpperCase()]
+                                          || SHAPE_MAP[rawShape.toLowerCase()]
+                                          || 'rect';
                             
-                            // [V3.1] 主動解析 style 字串中的進階屬性 (陰影、圓角、透明色)
                             const parsed = this._parseCssToShape(o.style || '', o);
                             
                             const shapeOpts = {
                                 x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
                                 w: toInX(o.w_px || 100), h: toInY(o.h_px || 100),
-                                ...parsed // 覆蓋解析出的屬性 (fill, line, rectRadius, shadow)
+                                fill: o.fill || parsed.fill,
+                                line: o.line || parsed.line,
+                                shadow: o.shadow || parsed.shadow,
+                                rectRadius: o.rectRadius !== undefined ? o.rectRadius : parsed.rectRadius,
+                                objectName: objectName
                             };
+
+                            // 移除未定義的屬性避免污染
+                            if (shapeOpts.fill && typeof shapeOpts.fill.color === 'string') {
+                                shapeOpts.fill.color = shapeOpts.fill.color.replace('#', '');
+                            }
+                            if (shapeOpts.line && typeof shapeOpts.line.color === 'string') {
+                                shapeOpts.line.color = shapeOpts.line.color.replace('#', '');
+                            }
 
                             // 1. 繪製主體
                             slide.addShape(pres.ShapeType[shapeKey] || pres.ShapeType.rect, shapeOpts);
@@ -413,12 +500,47 @@ class Engine {
                         // ── OOXML 原生文字 ───────────────────────────────
                         case 'OOXML_TEXT': {
                             const t = elem.ooxml || {};
-                            const content = String(t.content || '');
-                            const lines = content.split('\n');
-                            const blocks = lines.map((l, i) => ({
-                                text: l, options: { breakLine: i < lines.length - 1 }
-                            }));
-                            const numLines = lines.length;
+                            let blocks = [];
+                            let numLines = 1;
+                            
+                            // [V3.2] 字型選擇與 Emoji 過濾
+                            const rawContent = t.content || (t.textRuns || []).map(r => r.text).join('');
+                            const designFont = this._getEffectiveFontFace(rawContent, t.fontFace, this._templateDnaFont);
+                            
+                            // [D-7] 字級硬地板警告
+                            const isTitle = elem.id.toLowerCase().includes('title') || elem.id.toLowerCase().includes('h1');
+                            const floor = isTitle ? 72 : 48;
+                            if ((t.fontSize_px || 24) < floor) {
+                                console.warn(`  [FONT-WARN] ${elem.id}: ${t.fontSize_px || 24}px < 基準 ${floor}px`);
+                            }
+
+                            if (t.textRuns && Array.isArray(t.textRuns)) {
+                                // 支援 textRuns 陣列（適用於語法高亮等分段多色文字）
+                                blocks = t.textRuns.map((run, idx) => {
+                                    const runText = this._stripEmoji(run.text);
+                                    const runFont = this._getEffectiveFontFace(runText, run.fontFace || t.fontFace, this._templateDnaFont);
+                                    return {
+                                        text: runText,
+                                        options: {
+                                            color: (run.color || t.color || 'FFFFFF').replace('#', ''),
+                                            bold: run.bold !== undefined ? run.bold : (t.bold || false),
+                                            italic: run.italic || false,
+                                            fontFace: runFont
+                                        }
+                                    };
+                                });
+                                // 計算總行數以估算高度
+                                const fullText = t.textRuns.map(r => r.text).join('');
+                                numLines = fullText.split('\n').length;
+                            } else {
+                                const content = this._stripEmoji(String(t.content || ''));
+                                const lines = content.split('\n');
+                                blocks = lines.map((l, i) => ({
+                                    text: l, options: { breakLine: i < lines.length - 1 }
+                                }));
+                                numLines = lines.length;
+                            }
+
                             const lineH = t.lineHeight || 1.2;
                             const minH = (t.fontSize_px || 24) * numLines * lineH * 1.4;
                             const effectiveH = Math.max(t.h_px || 60, minH);
@@ -428,12 +550,13 @@ class Engine {
                                 w: toInX(t.w_px || 400), h: toInY(effectiveH),
                                 fontSize: toPt(t.fontSize_px || 24),
                                 color: (t.color || 'FFFFFF').replace('#', ''),
-                                fontFace: t.fontFace || 'Microsoft JhengHei',
+                                fontFace: designFont,
                                 align: t.align || 'left',
                                 bold: t.bold || false,
                                 valign: 'top', wrap: true, margin: 0,
                                 lineSpacingMultiple: lineH,
                                 paraSpaceAfter: 0, paraSpaceBefore: 0,
+                                objectName: objectName,
                             };
 
                             // [NEW] 文字透明度支援
@@ -442,7 +565,117 @@ class Engine {
                             }
 
                             slide.addText(blocks, textOpts);
-                            console.log(`  [TXT] ${elem.id} → "${content.slice(0,20)}..." (transp:${t.transparency || 0}%)`);
+                            console.log(`  [TXT] ${elem.id} → 成功渲染文字塊 (共 ${blocks.length} 個分段)`);
+                            break;
+                        }
+
+                        // ── OOXML 原生線條 ───────────────────────────────
+                        case 'OOXML_LINE': {
+                            const o = elem.ooxml || {};
+                            const lineColor = (o.line?.color || '000000').replace('#', '');
+                            const lineWidthPt = o.line?.width || 1;
+                            // 線寬轉英吋：1pt ≈ 1/72 英吋
+                            const lineWidthIn = lineWidthPt / 72;
+                            
+                            // 獲取絕對值寬高，並考慮負值時的座標平移
+                            let wPx = o.w_px || 0;
+                            let hPx = o.h_px || 0;
+                            let xPx = o.x_px || 0;
+                            let yPx = o.y_px || 0;
+
+                            if (wPx < 0) {
+                                xPx += wPx; // 負寬度，將起點 x 向左移
+                                wPx = Math.abs(wPx);
+                            }
+                            if (hPx < 0) {
+                                yPx += hPx; // 負高度，將起點 y 向上移
+                                hPx = Math.abs(hPx);
+                            }
+
+                            // 判斷是水平線還是垂直線
+                            const isHorizontal = hPx === 0;
+                            const isVertical = wPx === 0;
+                            
+                            const dashType = o.line?.dashType || 'solid';
+                            if (dashType !== 'solid') {
+                                // 虛線仍用 pres.ShapeType.line，但強制給予極小的非零寬高以防 PPT 損壞
+                                const dLineOpts = {
+                                    x: toInX(xPx),
+                                    y: toInY(yPx),
+                                    w: isVertical ? lineWidthIn : toInX(wPx),
+                                    h: isHorizontal ? lineWidthIn : toInY(hPx),
+                                    line: {
+                                        color: lineColor,
+                                        width: lineWidthPt,
+                                        dashType: dashType
+                                    },
+                                    objectName: objectName
+                                };
+                                // 確保寬高絕對不為 0
+                                if (dLineOpts.w <= 0) dLineOpts.w = lineWidthIn;
+                                if (dLineOpts.h <= 0) dLineOpts.h = lineWidthIn;
+                                slide.addShape(pres.ShapeType.line, dLineOpts);
+                            } else {
+                                // 實線改用細長矩形模擬
+                                const shapeOpts = {
+                                    x: toInX(xPx),
+                                    y: toInY(yPx),
+                                    w: isVertical ? lineWidthIn : toInX(wPx),
+                                    h: isHorizontal ? lineWidthIn : toInY(hPx),
+                                    fill: { color: lineColor },
+                                    line: { color: lineColor, width: 0 },
+                                    objectName: objectName
+                                };
+                                // 確保寬高絕對不為 0
+                                if (shapeOpts.w <= 0) shapeOpts.w = lineWidthIn;
+                                if (shapeOpts.h <= 0) shapeOpts.h = lineWidthIn;
+                                slide.addShape(pres.ShapeType.rect, shapeOpts);
+                            }
+                            console.log(`  [LIN] ${elem.id} → ${dashType !== 'solid' ? 'dashed-line' : 'rect-line'} color:#${lineColor} width:${lineWidthPt}`);
+                            break;
+                        }
+
+                        // ── 使用者自訂圖片 ─────────────────────────────────
+                        case 'USER_IMAGE': {
+                            const o = elem.ooxml || {};
+                            let imgPath = o.path;
+                            if (!imgPath && o.filename) {
+                                imgPath = path.join(this.projectPath, 'user_images', o.filename);
+                            }
+                            if (!imgPath || !fs.existsSync(imgPath)) {
+                                console.warn(`  [USR] ❌ ${elem.id} 使用者圖檔不存在: ${imgPath}`);
+                                break;
+                            }
+
+                            // 滿版背景模式：使用 slide.background，不佔用座標層
+                            if (o.background_mode) {
+                                slide.background = { path: imgPath };
+                                console.log(`  [USR] 🖼️ ${elem.id} → 滿版背景`);
+                                break;
+                            }
+
+                            // pre_crop：先用 sharp 裁切，再送入 PPTX
+                            let finalImgPath = imgPath;
+                            if (o.pre_crop) {
+                                const processedDir = path.join(this.tempDir, 'processed');
+                                finalImgPath = await cropImage(imgPath, o.pre_crop, processedDir);
+                                console.log(`  [CROP] ✂️ ${elem.id} → ${path.basename(finalImgPath)}`);
+                            }
+
+                            const imgOpts = {
+                                path: finalImgPath,
+                                x: toInX(o.x_px || 0),
+                                y: toInY(o.y_px || 0),
+                                w: toInW ? toInW(o.w_px || 960) : toInX(o.w_px || 960),
+                                h: toInH ? toInH(o.h_px || 540) : toInY(o.h_px || 540),
+                                sizing:     o.sizing || { type: 'contain', position: 'center' },
+                                objectName: objectName,
+                                ...(o.transparency !== undefined && { transparency: o.transparency }),
+                                ...(o.rounding     !== undefined && { rounding:     o.rounding     }),
+                                ...(o.border       !== undefined && { border:       o.border       }),
+                            };
+                            slide.addImage(imgOpts);
+                            console.log(`  [USR] ✅ ${elem.id} → user_images/${o.filename || path.basename(imgPath)}`);
                             break;
                         }
 
@@ -466,14 +699,15 @@ class Engine {
                         case 'ICON_ASSET':
                         case 'SVG_DECORATION': {
                             const o = elem.ooxml || {};
-                            const assetPath = path.join(this.outputPath, 'assets', `${elem.id}.svg`);
+                            const subFolder = renderAs === 'ICON_ASSET' ? 'icons' : '';
+                            const assetPath = path.join(this.outputPath, 'assets', subFolder, `${elem.id}.svg`);
                             if (fs.existsSync(assetPath)) {
                                 slide.addImage({
                                     path: assetPath,
                                     x: toInX(o.x_px || 0), y: toInY(o.y_px || 0),
                                     w: toInX(o.w_px || 100), h: toInY(o.h_px || 100)
                                 });
-                                console.log(`  [SVG] ✅ 嵌入向量資產: ${elem.id}.svg`);
+                                console.log(`  [SVG] ✅ 嵌入向量資產 (${renderAs}): ${subFolder}/${elem.id}.svg`);
                             } else {
                                 console.warn(`  [SVG] ❌ 找不到向量資產: ${assetPath}`);
                             }
@@ -491,7 +725,7 @@ class Engine {
                 }
             }
 
-            const finalPath = path.join(this.outputPath, outputFileName);
+             const finalPath = path.join(this.outputPath, outputFileName);
             try {
                 await pres.writeFile({ fileName: finalPath });
             } catch (writeErr) {
@@ -500,6 +734,9 @@ class Engine {
             console.log(`\n✅ [Engine V3.0] 初始 PPTX 寫入完成，準備執行向量後處理...`);
 
             // 執行後處理 (OOXML 向量與文字漸層後置替換)
+            if (this.replacements) {
+                Object.assign(replacements, this.replacements);
+            }
             if (Object.keys(replacements).length > 0) {
                 console.log(`🔧 [Engine] 執行後處理替換，共 ${Object.keys(replacements).length} 個物件...`);
                 try {
@@ -509,6 +746,38 @@ class Engine {
                     console.error(`   原因: ${postErr.message}`);
                     // 不 rethrow，保留初始 PPTX 供 debug
                 }
+            }
+
+            // ─── GATE 3.1: 自動 XML 結構健康度檢查與修補 ───
+            console.log(`🛡️ [GATE 3.1] 開始對產出的 PPTX 進行結構健康檢查...`);
+            const PptxHealthChecker = require('./utils/pptx_health_checker');
+            const PptxAutoPatcher = require('./utils/pptx_auto_patcher');
+
+            let healthResult = await PptxHealthChecker.checkHealth(finalPath, this.projectPath);
+            if (!healthResult.passed) {
+                const patchable = healthResult.issues.filter(i =>
+                    ['H01', 'H02', 'H04', 'H05'].includes(i.rule)
+                );
+                const unpatchable = healthResult.issues.filter(i =>
+                    ['H03', 'H06'].includes(i.rule) && i.severity === 'FATAL'
+                );
+
+                if (patchable.length > 0 && unpatchable.length === 0) {
+                    console.log(`🔧 [GATE 3.1] 偵測到 ${patchable.length} 個可自動修補問題，正在修補...`);
+                    await PptxAutoPatcher.patch(finalPath, this.projectPath);
+                    
+                    console.log(`🛡️ [GATE 3.1] 修補完成，重新進行健康檢查...`);
+                    const recheck = await PptxHealthChecker.checkHealth(finalPath, this.projectPath);
+                    if (!recheck.passed) {
+                        throw new Error('[GATE 3.1] 自動修補後仍無法通過健康檢查，請 AI 讀取 gate31_health_report.md 進行根本修復');
+                    }
+                    console.log(`✅ [GATE 3.1] 自動修補成功，XML 健康檢查通過！`);
+                } else {
+                    console.error(`❌ [GATE 3.1] 發現無法自動修補的 XML 結構問題 (H03 或 H06)`);
+                    throw new Error('[GATE 3.1] 發現無法自動修補的 XML 結構問題，請 AI 讀取 gate31_health_report.md');
+                }
+            } else {
+                console.log(`✅ [GATE 3.1] XML 結構檢查通過，未發現任何嚴重錯誤。`);
             }
 
             console.log(`\n🎉 [Engine V3.0] 編譯完成: ${finalPath}`);
@@ -564,6 +833,9 @@ class Engine {
      * [V3.5.1] 生成原子資產沙盒 HTML
      */
     generateAssetSandbox(elem, bgColor, tempDir) {
+        const { PHYSICAL } = require('./core/constants');
+        const w = PHYSICAL.WIDTH;
+        const h = PHYSICAL.HEIGHT;
         const assetId = elem.screenshotGroup || elem.id;
         const htmlPath = path.join(tempDir, `sandbox_${assetId}.html`);
         
@@ -577,10 +849,10 @@ class Engine {
             margin: 0; padding: 0; 
             background: transparent !important; 
             overflow: hidden; 
-            width: 1920px; height: 1080px; 
+            width: ${w}px; height: ${h}px; 
         }
         #canvas { 
-            width: 1920px; height: 1080px; 
+            width: ${w}px; height: ${h}px; 
             position: relative; 
             overflow: hidden; 
             background: transparent;
@@ -607,54 +879,60 @@ class Engine {
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
         console.log(`🔍 [Engine V3.5.1] 開始實體資產合成審核 (${manifest.slides.length} 頁)...`);
         
-        const auditDir = path.join(this.outputPath, 'audits');
         const tempDir = path.join(this.outputPath, 'temp');
-        if (!fs.existsSync(auditDir)) fs.mkdirSync(auditDir, { recursive: true });
+        const sandboxDir = path.join(tempDir, '.sandbox');
         if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+        if (!fs.existsSync(sandboxDir)) fs.mkdirSync(sandboxDir, { recursive: true });
 
         await Harvester.init();
         for (const slideData of manifest.slides) {
             console.log(`  [COMPOSITE] 正在合成第 ${slideData.slideIdx + 1} 頁...`);
             
-            const auditSandboxPath = path.join(tempDir, `audit_slide_${slideData.slideIdx + 1}.html`);
+            const auditSandboxPath = path.join(sandboxDir, `audit_slide_${slideData.slideIdx + 1}.html`);
             const auditContent = this.generateAuditSandbox(slideData, tempDir);
             fs.writeFileSync(auditSandboxPath, auditContent);
 
-            const auditOutputPath = path.join(auditDir, `audit_slide_${slideData.slideIdx + 1}.png`);
+            const auditOutputPath = path.join(tempDir, `audit_slide_${slideData.slideIdx + 1}.png`);
             await Harvester.harvestSingleElement(`file://${auditSandboxPath}`, '#canvas', auditOutputPath);
 
-
-            // 生成整張投影片的複合型 SVG 審核檔 (audit_slide_{n}.svg)
+            // 生成整張投影片的複合型 SVG 審核檔 (audit_slide_{n}.svg) 到 .sandbox 目錄下供 AI 讀取，不污染 temp 根目錄
             try {
-                const auditSvgPath = path.join(auditDir, `audit_slide_${slideData.slideIdx + 1}.svg`);
+                const auditSvgPath = path.join(sandboxDir, `audit_slide_${slideData.slideIdx + 1}.svg`);
                 const svgContent = this.generateAuditSvg(slideData, tempDir);
                 fs.writeFileSync(auditSvgPath, svgContent, 'utf8');
-                console.log(`  [AUDIT] ✅ SVG 審核圖已保存：${path.basename(auditSvgPath)}`);
+                console.log(`  [AUDIT] ✅ SVG 審核圖已保存至 .sandbox：${path.basename(auditSvgPath)}`);
             } catch (svgErr) {
                 console.error(`  [AUDIT] ❌ 生成 SVG 審核圖失敗:`, svgErr.message);
             }
         }
         await Harvester.close();
-        console.log(`✅ [Engine V3.5.1] 合成審核圖已完成 (PNG/HTML/SVG)，存放於: ${auditDir}`);
+        console.log(`✅ [Engine V3.5.1] 合成審核圖已完成 (PNG/HTML/SVG)，存放於: ${tempDir}`);
     }
 
     /**
      * 生成審核用沙盒 HTML (V3.5.2 增強版：包含原生文字與形狀)
      */
     generateAuditSandbox(slideData, tempDir) {
+        const { PHYSICAL } = require('./core/constants');
+        const w = PHYSICAL.WIDTH;
+        const h = PHYSICAL.HEIGHT;
         // 1. 處理背景色
         const bgElem = slideData.elements.find(e => e.renderAs === 'SLIDE_BG_COLOR');
         const bgColor = bgElem ? (bgElem.color || '#000000') : '#000000';
 
-        // 2. 處理 Web 資產 (PNG / OOXML_IMAGE)
-        const assetElements = slideData.elements.filter(e => e.renderAs === 'SCREENSHOT_ATMOSPHERE' || e.renderAs === 'SCREENSHOT_SINGLE' || e.renderAs === 'OOXML_IMAGE');
+        // 2. 處理 Web 資產 (PNG / OOXML_IMAGE / USER_IMAGE)
+        const assetElements = slideData.elements.filter(e => e.renderAs === 'SCREENSHOT_ATMOSPHERE' || e.renderAs === 'SCREENSHOT_SINGLE' || e.renderAs === 'OOXML_IMAGE' || e.renderAs === 'USER_IMAGE');
         const assetHtml = assetElements.map(e => {
             const o = e.ooxml || {};
-            const assetPath = e.renderAs === 'OOXML_IMAGE' ? o.path : `../assets/${e.screenshotGroup || e.id}.png`;
-            // 修正：路徑如果是相對專案目錄的，在 temp/ 下需要正確導向
-            // 這裡假設 o.path 是 outputs/assets/xxx.png，則需要 ../../xxx.png? 不，temp 在 outputs/ 下，所以 ../assets/xxx.png 是對的
-            const relativePath = e.renderAs === 'OOXML_IMAGE' ? `../assets/${path.basename(o.path)}` : `../assets/${e.screenshotGroup || e.id}.png`;
-            return `<img src="${relativePath}" style="position:absolute; left:${o.x_px || 0}px; top:${o.y_px || 0}px; width:${o.w_px || 1920}px; height:${o.h_px || 1080}px; z-index:${e.zIndex || 0};">`;
+            let relativePath = '';
+            if (e.renderAs === 'OOXML_IMAGE') {
+                relativePath = `../../assets/${path.basename(o.path)}`;
+            } else if (e.renderAs === 'USER_IMAGE') {
+                relativePath = `../../user_images/${o.filename}`;
+            } else {
+                relativePath = `../../assets/${e.screenshotGroup || e.id}.png`;
+            }
+            return `<img src="${relativePath}" style="position:absolute; left:${o.x_px || 0}px; top:${o.y_px || 0}px; width:${o.w_px || w}px; height:${o.h_px || h}px; z-index:${e.zIndex || 0};">`;
         }).join('\n');
 
         // 3. 處理原生文字 (OOXML_TEXT)
@@ -667,7 +945,7 @@ class Engine {
                 width: ${t.w_px || 400}px; height: auto;
                 font-size: ${t.fontSize_px || 24}px;
                 color: ${t.color ? (t.color.startsWith('#') ? t.color : '#' + t.color) : '#FFFFFF'};
-                font-family: 'Microsoft JhengHei', sans-serif;
+                font-family: ${t.fontFace ? `'${t.fontFace}', sans-serif` : "'Microsoft JhengHei', sans-serif"};
                 font-weight: ${t.bold ? 'bold' : 'normal'};
                 text-align: ${t.align || 'left'};
                 line-height: ${t.lineHeight || 1.2};
@@ -676,28 +954,72 @@ class Engine {
                 word-wrap: break-word;
                 opacity: ${t.transparency !== undefined ? (100 - t.transparency) / 100 : 1};
             `;
-            return `<div style="${style.replace(/\n/g, '')}">${t.content || ''}</div>`;
+            
+            let contentHtml = '';
+            if (t.textRuns && Array.isArray(t.textRuns)) {
+                contentHtml = t.textRuns.map(run => {
+                    const runColor = run.color ? (run.color.startsWith('#') ? run.color : '#' + run.color) : (t.color ? (t.color.startsWith('#') ? t.color : '#' + t.color) : '#FFFFFF');
+                    const runWeight = run.bold ? 'bold' : (t.bold ? 'bold' : 'normal');
+                    const runStyle = run.italic ? 'italic' : 'normal';
+                    const runFont = run.fontFace || t.fontFace || 'Consolas';
+                    return `<span style="color: ${runColor}; font-weight: ${runWeight}; font-style: ${runStyle}; font-family: '${runFont}', monospace;">${run.text.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`;
+                }).join('');
+            } else {
+                contentHtml = (t.content || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            }
+            
+            return `<div style="${style.replace(/\n/g, '')}">${contentHtml}</div>`;
         }).join('\n');
 
         // 4. 處理原生形狀 (OOXML_SHAPE)
         const shapeElements = slideData.elements.filter(e => e.renderAs === 'OOXML_SHAPE');
         const shapeHtml = shapeElements.map(e => {
             const o = e.ooxml || {};
+            let fillColor = '';
+            if (o.fill) {
+                if (typeof o.fill === 'string') {
+                    fillColor = o.fill;
+                } else if (o.fill.color) {
+                    fillColor = o.fill.color;
+                }
+            }
+            if (fillColor && !fillColor.startsWith('#')) {
+                fillColor = '#' + fillColor;
+            }
+            const bgStyle = fillColor ? `background-color: ${fillColor};` : '';
             // 簡易模擬形狀（主要用於佈局檢查）
             const style = `
                 position: absolute; 
                 left: ${o.x_px || 0}px; top: ${o.y_px || 0}px; 
                 width: ${o.w_px || 100}px; height: ${o.h_px || 100}px;
                 z-index: ${e.zIndex || 500};
+                ${bgStyle}
                 ${o.style || ''}
             `;
             return `<div style="${style.replace(/\n/g, '')}"></div>`;
         }).join('\n');
 
+        // 4b. 處理原生線條 (OOXML_LINE)
+        const lineElements = slideData.elements.filter(e => e.renderAs === 'OOXML_LINE');
+        const lineHtml = lineElements.map(e => {
+            const o = e.ooxml || {};
+            const strokeColor = o.line && o.line.color ? (o.line.color.startsWith('#') ? o.line.color : '#' + o.line.color) : '#000000';
+            const strokeWidth = o.line && o.line.width ? o.line.width : 1;
+            const isDashed = o.line && o.line.dashType && o.line.dashType !== 'solid';
+            
+            // 用 SVG 來精準繪製線條
+            return `
+                <svg style="position: absolute; left: ${o.x_px || 0}px; top: ${o.y_px || 0}px; width: ${Math.max(2, o.w_px || 2)}px; height: ${Math.max(2, o.h_px || 2)}px; z-index: ${e.zIndex || 10}; overflow: visible;">
+                    <line x1="0" y1="0" x2="${o.w_px || 0}" y2="${o.h_px || 0}" stroke="${strokeColor}" stroke-width="${strokeWidth}" ${isDashed ? 'stroke-dasharray="4 4"' : ''}/>
+                </svg>
+            `.replace(/\n/g, '');
+        }).join('\n');
+
         // 5. [NEW] 處理向量資產 (ICON_ASSET / SVG_DECORATION)
         const svgElements = slideData.elements.filter(e => e.renderAs === 'ICON_ASSET' || e.renderAs === 'SVG_DECORATION');
         const svgHtml = svgElements.map(e => {
-            const assetPath = `../assets/${e.id}.svg`;
+            const subFolder = e.renderAs === 'ICON_ASSET' ? 'icons/' : '';
+            const assetPath = `../../assets/${subFolder}${e.id}.svg`;
             const o = e.ooxml || {};
             return `<img src="${assetPath}" style="position:absolute; left:${o.x_px || 0}px; top:${o.y_px || 0}px; width:${o.w_px || 100}px; height:${o.h_px || 100}px; z-index:${e.zIndex || 800};">`;
         }).join('\n');
@@ -719,8 +1041,8 @@ class Engine {
 <head>
     <meta charset="UTF-8">
     <style>
-        body { margin: 0; background: ${bgColor}; overflow: hidden; width: 1920px; height: 1080px; }
-        #canvas { width: 1920px; height: 1080px; position: relative; background: ${bgColor}; }
+        body { margin: 0; background: ${bgColor}; overflow: hidden; width: ${w}px; height: ${h}px; }
+        #canvas { width: ${w}px; height: ${h}px; position: relative; background: ${bgColor}; }
         .audit-tag {
             position: absolute; bottom: 20px; right: 20px;
             background: rgba(0,0,0,0.5); color: #fff; padding: 5px 10px;
@@ -732,6 +1054,7 @@ class Engine {
 <body>
     <div id="canvas">
         ${shapeHtml}
+        ${lineHtml}
         ${assetHtml}
         ${svgHtml}
         ${progHtml}
@@ -746,11 +1069,14 @@ class Engine {
      * 生成審核用 SVG，將整頁的所有元素包裝成一個標準 SVG 圖檔，方便使用者高保真預覽。
      */
     generateAuditSvg(slideData, tempDir) {
+        const { PHYSICAL } = require('./core/constants');
+        const w = PHYSICAL.WIDTH;
+        const h = PHYSICAL.HEIGHT;
         // 1. 處理背景色
         const bgElem = slideData.elements.find(e => e.renderAs === 'SLIDE_BG_COLOR');
         const bgColor = bgElem ? bgElem.color || '#0A0F24' : '#0A0F24';
 
-        let svgBody = `<rect width="1920" height="1080" fill="${bgColor}" />\n`;
+        let svgBody = `<rect width="${w}" height="${h}" fill="${bgColor}" />\n`;
 
         // 按元素渲染排序 (大約依照 zIndex)
         const sortedElems = [...slideData.elements].sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
@@ -760,32 +1086,74 @@ class Engine {
             const o = elem.ooxml || {};
 
             // ── A. 裝飾背景或單一資產 ──
-            if (renderAs === 'SCREENSHOT_ATMOSPHERE' || renderAs === 'SCREENSHOT_SINGLE' || renderAs === 'OOXML_IMAGE') {
-                const assetPath = renderAs === 'OOXML_IMAGE' ? o.path : path.join(this.outputPath, 'assets', `${elem.screenshotGroup || elem.id}.png`);
+            if (renderAs === 'SCREENSHOT_ATMOSPHERE' || renderAs === 'SCREENSHOT_SINGLE' || renderAs === 'OOXML_IMAGE' || renderAs === 'USER_IMAGE') {
+                let assetPath = '';
+                if (renderAs === 'OOXML_IMAGE') {
+                    assetPath = o.path;
+                } else if (renderAs === 'USER_IMAGE') {
+                    assetPath = path.join(this.projectPath, 'user_images', o.filename);
+                } else {
+                    assetPath = path.join(this.outputPath, 'assets', `${elem.screenshotGroup || elem.id}.png`);
+                }
                 if (fs.existsSync(assetPath)) {
                     // 將實體 PNG 轉換成 inline base64 嵌入 SVG 確保可移植性
                     const base64 = fs.readFileSync(assetPath).toString('base64');
-                    svgBody += `<image href="data:image/png;base64,${base64}" x="${o.x_px || 0}" y="${o.y_px || 0}" width="${o.w_px || 1920}" height="${o.h_px || 1080}" />\n`;
+                    svgBody += `<image href="data:image/png;base64,${base64}" x="${o.x_px || 0}" y="${o.y_px || 0}" width="${o.w_px || w}" height="${o.h_px || h}" />\n`;
                 }
             }
             // ── B. 原生形狀 ──
             else if (renderAs === 'OOXML_SHAPE') {
-                // 從 style 中解析 background-color
                 let fill = '#FFFFFF';
-                const colorMatch = (o.style || '').match(/background-color\s*:\s*([^;]+)/);
-                if (colorMatch) fill = colorMatch[1].trim();
+                if (o.fill) {
+                    if (typeof o.fill === 'string') fill = o.fill;
+                    else if (o.fill.color) fill = o.fill.color;
+                } else {
+                    const colorMatch = (o.style || '').match(/background-color\s*:\s*([^;]+)/);
+                    if (colorMatch) fill = colorMatch[1].trim();
+                }
+                if (fill && !fill.startsWith('#')) fill = '#' + fill;
                 
                 svgBody += `<rect x="${o.x_px || 0}" y="${o.y_px || 0}" width="${o.w_px || 100}" height="${o.h_px || 100}" fill="${fill}" />\n`;
             }
             // ── C. 向量圖示 (ICON_ASSET / SVG_DECORATION) ──
             else if (renderAs === 'ICON_ASSET' || renderAs === 'SVG_DECORATION') {
-                const assetPath = path.join(this.outputPath, 'assets', `${elem.id}.svg`);
+                const subFolder = renderAs === 'ICON_ASSET' ? 'icons' : '';
+                const assetPath = path.join(this.outputPath, 'assets', subFolder, `${elem.id}.svg`);
                 if (fs.existsSync(assetPath)) {
                     let inlineSvg = fs.readFileSync(assetPath, 'utf8');
                     // 移除 xml 宣告
                     inlineSvg = inlineSvg.replace(/<\?xml[^>]*\?>/gi, '').trim();
+                    
+                    // 動態解析 viewBox 或 width/height 作為基礎尺寸
+                    let baseW = 1000;
+                    let baseH = 900;
+                    
+                    const vbMatch = inlineSvg.match(/viewBox=["']([^"']+)["']/i);
+                    if (vbMatch) {
+                        const parts = vbMatch[1].trim().split(/\s+/);
+                        if (parts.length === 4) {
+                            const w = parseFloat(parts[2]);
+                            const h = parseFloat(parts[3]);
+                            if (!isNaN(w) && w > 0 && !isNaN(h) && h > 0) {
+                                baseW = w;
+                                baseH = h;
+                            }
+                        }
+                    } else {
+                        const wMatch = inlineSvg.match(/width=["']([^"']+)["']/i);
+                        const hMatch = inlineSvg.match(/height=["']([^"']+)["']/i);
+                        if (wMatch && hMatch) {
+                            const w = parseFloat(wMatch[1]);
+                            const h = parseFloat(hMatch[1]);
+                            if (!isNaN(w) && w > 0 && !isNaN(h) && h > 0) {
+                                baseW = w;
+                                baseH = h;
+                            }
+                        }
+                    }
+
                     // 將 inline SVG 放入 <svg> 容器內作定位
-                    svgBody += `<g transform="translate(${o.x_px || 0}, ${o.y_px || 0}) scale(${(o.w_px || 100) / 1000}, ${(o.h_px || 100) / 900})">\n${inlineSvg}\n</g>\n`;
+                    svgBody += `<g transform="translate(${o.x_px || 0}, ${o.y_px || 0}) scale(${(o.w_px || 100) / baseW}, ${(o.h_px || 100) / baseH})">\n${inlineSvg}\n</g>\n`;
                 }
             }
             // ── D. 程式化向量原生轉換 (PROGRAMMATIC_VECTOR) ──
@@ -813,187 +1181,29 @@ class Engine {
                 svgBody += `</text>\n`;
             }
         }
-        return `<svg viewBox="0 0 1920 1080" width="1920" height="1080" xmlns="http://www.w3.org/2000/svg">\n${svgBody}</svg>`;
+        return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">\n${svgBody}</svg>`;
     }
 
-    /**
-     * [V2.6 保留，向下相容] 自動判斷模式編譯
-     * @deprecated 建議改用 compileManifest() + AI GATE 2.5
-     */
-    async compile(dataList, outputFileName = 'presentation.pptx') {
-        const pres = new PptxGenJS();
-        // [V2.6] OOXML DB 標準 16:9 = 13.33 × 7.5 inches = LAYOUT_WIDE
-        // 換算: x_in = px × 13.33/1920, y_in = px × 7.5/1080
-        // 字體: fontSize_pt = px × 7.5 × 72 / 1080 = px × 0.5
-        pres.layout = 'LAYOUT_WIDE';
 
-        // [V2.6] 換算函式（基於 OOXML DB slide_size_config.md：cx=12192000 EMU = 13.33"）
-        const W_IN = 13.33, H_IN = 7.5, W_PX = 1920, H_PX = 1080;
-        const toInX = (px) => Math.round(px * W_IN / W_PX * 10000) / 10000;
-        const toInY = (px) => Math.round(px * H_IN / H_PX * 10000) / 10000;
-        // 字體換算驗證: 160px → 80pt (hero大標), 40px → 20pt (內文) ✓
-        const toPt = (px) => Math.max(8, Math.round(px * H_IN * 72 / H_PX)); // = px × 0.5
 
-        console.log(`🏗️ [Engine] 開始全量編譯 (V2.6 OOXML-Native Mode)...`);
-        console.log(`   Layout: LAYOUT_WIDE (${W_IN}" × ${H_IN}"), fontSize = px × 0.5`);
 
-        // [V2.6] 每次編譯自動清除快取
-        if (fs.existsSync(this.tempDir)) {
-            const oldFiles = fs.readdirSync(this.tempDir).filter(f => f.endsWith('.png'));
-            oldFiles.forEach(f => fs.unlinkSync(path.join(this.tempDir, f)));
-            console.log(`🗑️  [Engine] 清除 temp_harvest 快取 (${oldFiles.length} 檔)`);
-        }
-
-        const previewUrl = `file://${path.join(this.outputPath, 'preview.html')}`;
-        await Harvester.init();
-
-        for (let slideIdx = 0; slideIdx < dataList.length; slideIdx++) {
-            const data = dataList[slideIdx];
-            const slide = pres.addSlide();
-            const sortedItems = (data.items || []).sort((a, b) => (a.layer || 0) - (b.layer || 0));
-
-            // =============================================
-            // [V2.6] 背景層：智能分流
-            //   純色矩形 (solidFill only) → OOXML 原生 addShape
-            //   複雜元素 (gradient/blur/shadow) → 整頁截圖
-            // =============================================
-            const complexItems = sortedItems.filter(it => it.isComplex === true);
-            const hasComplex = complexItems.length > 0;
-
-            if (hasComplex) {
-                console.log(`🖼️  [Engine] 第 ${slideIdx + 1} 頁：截整頁背景圖 (${complexItems.length} 個複雜元素)...`);
-                const bgPath = path.join(this.tempDir, `bg_slide_${slideIdx + 1}.png`);
-                const harvested = await Harvester.harvestSlideBackground(previewUrl, slideIdx, bgPath);
-                if (harvested) {
-                    slide.addImage({ path: bgPath, x: 0, y: 0, w: W_IN, h: H_IN });
-                    console.log(`✅ 第 ${slideIdx + 1} 頁背景截圖 OK`);
-                }
-            } else {
-                slide.background = { color: (data.theme?.bg || 'FFFFFF').replace('#', '') };
-            }
-
-            // =============================================
-            // [V2.6] Native Shape Layer: isComplex===false shapes
-            //   White rounded rect -> addShape(roundRect)
-            //   Solid color rect   -> addShape(rect)
-            //   Border/line        -> addShape + line
-            // =============================================
-            const nativeShapes = sortedItems.filter(
-                it => it.type === 'shape' && it.isComplex === false
-            );
-            for (const item of nativeShapes) {
-                const opt = item.options || {};
-                const style = opt.style || '';
-                if (!style) continue;
-
-                const sp = this._parseCssToShape(style, opt);
-                if (!sp.fill && !sp.line) continue;
-
-                const useRounded = !!sp.rectRadius;
-                const shapeKey = useRounded ? 'ROUNDED_RECTANGLE' : 'RECTANGLE';
-                console.log(`  [] Native shape: ${item.id} (${shapeKey}, #${sp.fill?.color || 'none'})`);
-
-                const shapeOpts = {
-                    x: toInX(opt.x || 0),
-                    y: toInY(opt.y || 0),
-                    w: toInX(opt.w || 100),
-                    h: toInY(opt.h || 100),
-                    fill: sp.fill || { color: 'FFFFFF' },
-                };
-                if (sp.line) shapeOpts.line = sp.line;
-                if (useRounded) shapeOpts.rectRadius = sp.rectRadius;
-
-                slide.addShape(
-                    pres.ShapeType[shapeKey] || pres.ShapeType.RECTANGLE,
-                    shapeOpts
-                );
-            }
-
-            // =============================================
-            // [V2.6] Text Layer
-            const textItems = sortedItems.filter(it => it.type === 'text');
-
-            for (const item of textItems) {
-                const opt = item.options || {};
-                const content = String(item.content || '').trim();
-                if (!content) continue;
-
-                // [V2.6] CJK-aware 字體—中文強制 JhengHei，Latin 才用 customStyle 字體
-                const fontFace = this._getEffectiveFontFace(
-                    content,
-                    opt.style || opt.customStyle || '',
-                    opt.fontFace || ''
-                );
-                const fontSizePt = toPt(opt.fontSize || 24);
-
-                // [V2.6] opacity 混合（水印文字效果）
-                let colorHex = (opt.color || '0F172A').replace('#', '');
-                const { opacity } = this._parseCustomStyle(opt.style || opt.customStyle || '');
-                if (opacity < 0.99) colorHex = this._blendToWhite(colorHex, opacity);
-
-                // 文字框高度：保證多行文字不截斷
-                const numLines = (content.match(/\n/g) || []).length + 1;
-                const lineHeight = parseFloat(opt.lineHeight || '1.2');
-                const estimatedMinH = (opt.fontSize || 24) * numLines * lineHeight * 1.4;
-                const effectiveH = Math.max(opt.h || 100, estimatedMinH);
-
-                // 換行符轉 pptxgenjs 格式
-                const lines = content.split('\n');
-                const textBlocks = lines.map((line, idx) => ({
-                    text: line,
-                    options: { breakLine: idx < lines.length - 1 }
-                }));
-
-                slide.addText(textBlocks, {
-                    x: toInX(opt.x || 0),
-                    y: toInY(opt.y || 0),
-                    w: toInX(opt.w || 400),
-                    h: toInY(effectiveH),
-                    fontSize: fontSizePt,
-                    color: colorHex,
-                    fontFace: fontFace,
-                    align: opt.align || 'left',
-                    bold: opt.bold || false,
-                    valign: 'top',
-                    margin: 0,
-                    wrap: true,
-                    lineSpacingMultiple: lineHeight,
-                    paraSpaceAfter: 0,
-                    paraSpaceBefore: 0,
-                });
-            }
-        }
-
-        const finalPath = path.join(this.outputPath, outputFileName);
-        await pres.writeFile({ fileName: finalPath });
-        console.log(`✅ [Engine] 編譯完成: ${finalPath}`);
-        
-        await Harvester.close();
-        return finalPath;
-    }
 
     /**
-     * GATE 2: 生成 Web 預覽 (V2.3 AI Sovereign Preview)
+     * [V3.5.2] GATE 3.5: PPTX 真實截圖審核 (Real PPTX Screenshot Audit)
+     * 使用 LibreOffice headless 模式將實體 PPTX 轉為 PNG，供 AI 三方比對。
      */
-    async preview(dataList) {
-        console.log(`🌐 [Engine] 正在生成高品質 Web 預覽 (共 ${dataList.length} 頁)...`);
-        
-        const templatePath = path.join(__dirname, 'lib', 'canvas.template.html');
-        if (!fs.existsSync(templatePath)) {
-            throw new Error(`[Engine] 找不到預覽模板: ${templatePath}`);
+    async screenshotAudit(pptxPath) {
+        const auditDir = path.join(this.outputPath, 'audits');
+        console.log(`📸 [Engine V3.5.2] 正在呼叫 LibreOffice 進行實體 PPTX 截圖...`);
+        console.log(`   PPTX 路徑: ${pptxPath}`);
+        console.log(`   輸出目錄: ${auditDir}`);
+        try {
+            const files = await this._screenshotPptxWithLibreOffice(pptxPath, auditDir);
+            console.log(`✅ [Engine V3.5.2] PPTX 截圖成功，共 ${files.length} 頁，存放於: ${auditDir}`);
+        } catch (err) {
+            console.error(`❌ [Engine V3.5.2] LibreOffice 截圖失敗:`, err.message);
+            throw err;
         }
-
-        let html = fs.readFileSync(templatePath, 'utf8');
-        
-        // 注入數據清單
-        const sessionData = JSON.stringify(dataList);
-        html = html.replace('// [[INJECT_DATA_HERE]]', `window.DATA = { slides: ${sessionData} };`);
-        
-        const previewPath = path.join(this.outputPath, 'preview.html');
-        fs.writeFileSync(previewPath, html);
-        
-        console.log(`✅ [Engine] 預覽生成成功: ${previewPath}`);
-        return previewPath;
     }
 
 }
@@ -1004,8 +1214,6 @@ module.exports = _engine;
 // ─── CLI 主程式入口 ───────────────────────────────────────────────
 // 使用方式:
 //   node engine.js --manifest [projectPath] [outputFileName]
-//   node engine.js --preview  [slidePath]
-//   node engine.js --compile  [slidePath]   (舊版，向下相容)
 if (require.main === module) {
     const args = process.argv.slice(2);
     const cmd = args[0];
@@ -1015,17 +1223,66 @@ if (require.main === module) {
     if (!cmd || !target) {
         console.log('使用方式:');
         console.log('  node engine.js --manifest [projectPath] [outputFileName]');
-        console.log('  node engine.js --preview  [slidePath]');
-        console.log('  node engine.js --compile  [slidePath]');
+        console.log('  node engine.js --list-user-images [projectPath]');
         process.exit(1);
     }
 
     (async () => {
         try {
-            if (cmd === '--manifest') {
+            if (cmd === '--screenshot-template') {
+                const projectPath = path.resolve(target);
+                await _engine.init(projectPath);
+                // 尋找範本 PPTX（依序查找）
+                const searchDirs = [
+                    path.join(projectPath, 'scratch/template_dna/source.pptx'),
+                    path.join(projectPath, 'templates')
+                ];
+                let templatePath = null;
+                for (const c of searchDirs) {
+                    if (!fs.existsSync(c)) continue;
+                    templatePath = fs.statSync(c).isDirectory()
+                        ? fs.readdirSync(c).filter(f => f.endsWith('.pptx')).map(f => path.join(c, f))[0]
+                        : c;
+                    if (templatePath) break;
+                }
+                if (!templatePath) {
+                    console.error('找不到範本 PPTX，請放置於 scratch/template_dna/source.pptx');
+                    process.exit(1);
+                }
+                const screenshotDir = path.join(projectPath, 'scratch/template_dna/screenshots');
+                const files = await _engine._screenshotPptxWithLibreOffice(templatePath, screenshotDir);
+                console.log(`✅ 範本截圖完成，共 ${files.length} 頁`);
+                files.forEach(f => console.log(`  - ${f}`));
+                process.exit(0);
+            } else if (cmd === '--print-scale') {
+                const projectPath = path.resolve(target);
+                const BlueprintManager = require('./core/BlueprintManager');
+                const templateDim = BlueprintManager.getDimensions(projectPath);
+                let inch_h = 7.5, px_h = 1080;
+                if (templateDim) {
+                    inch_h = parseFloat((templateDim.h / 914400).toFixed(4));
+                    px_h = Math.round(1920 / (templateDim.w / templateDim.h));
+                }
+                const toPt = px => Math.round(px * inch_h * 72 / px_h);
+                const params = {
+                    template_inch_h: inch_h, virtual_px_h: px_h,
+                    px_floor: { TITLE: 72, SUBTITLE: 56, BODY: 48, CAPTION: 40 },
+                    pt_result: { "72px(TITLE)": toPt(72)+"pt", "56px(SUBTITLE)": toPt(56)+"pt", "48px(BODY)": toPt(48)+"pt", "40px(CAPTION)": toPt(40)+"pt" }
+                };
+                const outPath = path.join(projectPath, 'scratch/template_dna/scale_params.json');
+                fs.mkdirSync(path.dirname(outPath), { recursive: true });
+                fs.writeFileSync(outPath, JSON.stringify(params, null, 2));
+                console.log(JSON.stringify(params, null, 2));
+                process.exit(0);
+            } else if (cmd === '--list-user-images') {
+                const projectPath = path.resolve(target);
+                const images = listUserImages(projectPath);
+                console.log(JSON.stringify(images, null, 2));
+                process.exit(0);
+            } else if (cmd === '--manifest') {
                 // V3.0：AI manifest 驅動模式
                 const projectPath = path.resolve(target);
-                const manifestPath = path.join(projectPath, 'outputs', 'render_manifest.json');
+                const manifestPath = path.join(projectPath, 'render_manifest.json');
                 if (!fs.existsSync(manifestPath)) {
                     console.error(`❌ 找不到 render_manifest.json: ${manifestPath}`);
                     console.error('  請先完成 GATE 2.5（AI 決策），生成 manifest 後再執行。');
@@ -1038,66 +1295,72 @@ if (require.main === module) {
             } else if (cmd === '--capture-assets') {
                 // V3.5：資產捕捉模式
                 const projectPath = path.resolve(target);
-                const manifestPath = path.join(projectPath, 'outputs', 'render_manifest.json');
+                const manifestPath = path.join(projectPath, 'render_manifest.json');
                 await _engine.init(projectPath);
                 await _engine.captureAssets(manifestPath);
 
             } else if (cmd === '--audit-layout') {
                 // V3.5：佈局審核模式
                 const projectPath = path.resolve(target);
-                const manifestPath = path.join(projectPath, 'outputs', 'render_manifest.json');
+                const manifestPath = path.join(projectPath, 'render_manifest.json');
                 await _engine.init(projectPath);
                 await _engine.auditLayout(manifestPath);
 
-            } else if (cmd === '--preview') {
-                // 預覽模式（支援單頁與多頁）
-                const slidePath = path.resolve(target);
-                const projectPath = path.dirname(slidePath);
+            } else if (cmd === '--screenshot-audit') {
+                // V3.5.2：真實 PPTX 截圖審核模式
+                const projectPath = path.resolve(target);
+                const outFileName = args[2] || 'presentation.pptx';
+                const pptxPath = path.join(projectPath, 'outputs', outFileName);
+                if (!fs.existsSync(pptxPath)) {
+                    console.error(`❌ 找不到編譯後的 PPTX: ${pptxPath}`);
+                    process.exit(1);
+                }
                 await _engine.init(projectPath);
-                const slide = require(slidePath);
-                const Renderer = require('./core/renderer');
-                
-                let dataList = [];
-                if (typeof slide.getSlides === 'function') {
-                    console.log(`📦 [Engine] 偵測到多頁預覽數據，共 ${slide.getSlides().length} 頁`);
-                    slide.getSlides().forEach((d, i) => {
-                        const renderer = new Renderer();
-                        slide.fillSlide(renderer, d);
-                        dataList.push({ ...renderer.finalize(), name: `Slide ${i+1}` });
-                    });
-                } else if (typeof slide.fillSlide === 'function') {
-                    const renderer = new Renderer();
-                    slide.fillSlide(renderer);
-                    dataList.push(renderer.finalize());
+                await _engine.screenshotAudit(pptxPath);
+
+
+
+             } else if (cmd === '--xml-health-check') {
+                // GATE 3.1: XML 結構健康檢查
+                const projectPath = path.resolve(target);
+                const outFileName = args[2] || 'presentation.pptx';
+                const pptxPath = path.join(projectPath, 'outputs', outFileName);
+                if (!fs.existsSync(pptxPath)) {
+                    console.error(`❌ 找不到欲檢查的 PPTX 檔案: ${pptxPath}`);
+                    process.exit(1);
+                }
+                await _engine.init(projectPath);
+                console.log(`🛡️ [CLI] 執行健康度獨立檢查: ${pptxPath}`);
+                const PptxHealthChecker = require('./utils/pptx_health_checker');
+                const result = await PptxHealthChecker.checkHealth(pptxPath, projectPath);
+                console.log(`\n📊 檢查結果：${result.passed ? '🟢 PASS' : '🔴 FAIL'} (Fatal: ${result.fatals}, Warning: ${result.warnings})`);
+                console.log(`📝 詳細報告已輸出至: ${path.join(projectPath, 'scratch', 'audit', 'gate31_health_report.md')}`);
+                if (!result.passed) {
+                    process.exit(1);
                 }
 
-                await _engine.preview(dataList);
-                console.log(`\n🌐 預覽已生成，請開啟 outputs/preview.html`);
-
-            } else if (cmd === '--compile') {
-                // 舊版自動判斷模式（向下相容）
-                const slidePath = path.resolve(target);
-                const projectPath = path.dirname(slidePath);
-                await _engine.init(projectPath);
-                const slide = require(slidePath);
-                const Renderer = require('./core/renderer');
-                
-                let dataList = [];
-                if (typeof slide.getSlides === 'function') {
-                    // [V2.2 Multi-Slide Patch]
-                    console.log(`📦 [Engine] 偵測到多頁數據，共 ${slide.getSlides().length} 頁`);
-                    slide.getSlides().forEach((d, i) => {
-                        const renderer = new Renderer();
-                        slide.fillSlide(renderer, d);
-                        dataList.push({ ...renderer.finalize(), name: `Slide ${i+1}` });
-                    });
-                } else if (typeof slide.fillSlide === 'function') {
-                    const renderer = new Renderer();
-                    slide.fillSlide(renderer);
-                    dataList.push(renderer.finalize());
+            } else if (cmd === '--auto-patch') {
+                // GATE 3.1: XML 結構自動修補
+                const projectPath = path.resolve(target);
+                const outFileName = args[2] || 'presentation.pptx';
+                const pptxPath = path.join(projectPath, 'outputs', outFileName);
+                if (!fs.existsSync(pptxPath)) {
+                    console.error(`❌ 找不到欲修補的 PPTX 檔案: ${pptxPath}`);
+                    process.exit(1);
                 }
-
-                await _engine.compile(dataList, outName);
+                await _engine.init(projectPath);
+                console.log(`🔧 [CLI] 執行獨立自動修補: ${pptxPath}`);
+                const PptxAutoPatcher = require('./utils/pptx_auto_patcher');
+                const patched = await PptxAutoPatcher.patch(pptxPath, projectPath);
+                if (patched) {
+                    console.log(`✅ 已完成自動修補！`);
+                    // 重新跑一次健康檢查
+                    const PptxHealthChecker = require('./utils/pptx_health_checker');
+                    const recheck = await PptxHealthChecker.checkHealth(pptxPath, projectPath);
+                    console.log(`📊 重新檢查結果：${recheck.passed ? '🟢 PASS' : '🔴 FAIL'}`);
+                } else {
+                    console.log(`ℹ️ 無需修補任何項目或找不到修補對象。`);
+                }
 
             } else {
                 console.error(`❌ 未知命令: ${cmd}`);

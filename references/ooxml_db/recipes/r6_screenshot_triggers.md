@@ -25,7 +25,7 @@
 | `filter: blur(Xpx)` | X > 120px | `SCREENSHOT_ATMOSPHERE` |
 | `filter: blur(Xpx)` | X ≤ 120px | → 回 r2，用 shadow 模擬 |
 | `linear-gradient(...)` | 複雜多色（3色以上）| `SCREENSHOT_ATMOSPHERE` |
-| `radial-gradient(...)` | 與blur疊加 | `SCREENSHOT_ATMOSPHERE` |
+| `radial-gradient(...)` | 與 blur 疊加 (且 blur > 120px) | `SCREENSHOT_ATMOSPHERE` (否則使用 r11 搭配 DrawingML) |
 | `border-radius` 不規則 | 如 `60% 40% 30% 70% / ...` | 去 r2 判斷 blur 大小 |
 | `box-shadow` | 極大擴散（spread > 100px）| `SCREENSHOT_SINGLE` |
 

@@ -442,6 +442,31 @@ async function postProcessPptx(pptxPath, replacements) {
             }
         }
 
+        // 1.5 處理放射狀漸層替換 (_RADIALGRAD_)
+        if (xmlContent.includes('_RADIALGRAD_')) {
+            const radialSpRegex = /<p:sp>(?:(?!<\/p:sp>)[\s\S])*?name="[^"]*?_RADIALGRAD_[^"]*?"[\s\S]*?<\/p:sp>/g;
+            xmlContent = xmlContent.replace(radialSpRegex, (spXml) => {
+                // 將 spXml 中的 <a:lin .../> 替換成 <a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>
+                if (spXml.includes('<a:lin') || spXml.includes('<a:gradFill')) {
+                    let newSpXml = spXml;
+                    // 如果原本是 a:lin 則移除，並加上 path="circle" 徑向漸層標記
+                    newSpXml = newSpXml.replace(/<a:lin\s+[^>]*?\/>/g, '');
+                    newSpXml = newSpXml.replace(/(<a:gradFill[^>]*>)([\s\S]*?)(<\/a:gradFill>)/g, (match, openTag, innerContent, closeTag) => {
+                        slideModified = true;
+                        replacedCount++;
+                        // 確保內部不含有 <a:lin>，然後補上 <a:path> 結構
+                        let newInner = innerContent.replace(/<a:lin\s+[^>]*?\/>/g, '');
+                        if (!newInner.includes('<a:path')) {
+                            newInner += `<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>`;
+                        }
+                        return openTag + newInner + closeTag;
+                    });
+                    return newSpXml;
+                }
+                return spXml;
+            });
+        }
+
         // 2. 替換群組 XML 結構
         if (xmlContent.includes('GRP_')) {
             console.log(`   📦 檢測到群組標記，正在重組 XML 群組結構...`);

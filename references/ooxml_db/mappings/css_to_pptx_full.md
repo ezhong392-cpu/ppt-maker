@@ -14,7 +14,7 @@
 | `background-color: rgb(R,G,B)` | `fill: { color: hex(R,G,B) }` | R,G,B 各轉 2位 hex | |
 | `opacity: 0.X` | `fill: { transparency: (1-0.X)*100 }` | opacity=0.3 → transparency=70 | |
 | `background: linear-gradient(...)` | ❌ 不支援 | → 截圖 | |
-| `background: radial-gradient(...)` | ❌ 不支援 | → 截圖 | |
+| `background: radial-gradient(...)` | ✅ 支援 (經後置替換) | 查 r11 轉換 | 透過 postProcessPptx 替換成 DrawingML |
 | `background: none` / transparent | `fill: { type: 'none' }` | 無填色 | |
 
 ---

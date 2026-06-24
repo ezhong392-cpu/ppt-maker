@@ -215,11 +215,29 @@ class DesignWisdom {
     /**
      * 封裝：將使用者內容與藍圖結合
      */
-    mapContent(blueprint, content, themeName = 'LIGHT_LUXURY') {
+    mapContent(blueprint, content, themeName = 'LIGHT_LUXURY', customDna = null) {
         const theme = this.getTheme(themeName);
         const density = this.calculateDensity(blueprint.shapes);
         const semanticallyTyped = this.assignSemantics(blueprint.shapes);
         const mapped = [];
+
+        let fontTitle = theme.fonts.title;
+        let fontBody = theme.fonts.body;
+        let colorTitle = theme.primary;
+        let colorBody = theme.text;
+
+        // 若有範本專屬 DNA，優先繼承
+        if (customDna) {
+            if (customDna.fonts) {
+                fontTitle = customDna.fonts.major || fontTitle;
+                fontBody = customDna.fonts.minor || fontBody;
+            }
+            if (customDna.colors) {
+                // 用主題色 (accent1) 作為標題色，用主字體色 (dk1/dk2) 作為內文色
+                colorTitle = (customDna.colors.accent1 || customDna.colors.dk1 || colorTitle).replace('#', '');
+                colorBody = (customDna.colors.dk2 || customDna.colors.lt2 || colorBody).replace('#', '');
+            }
+        }
 
         semanticallyTyped.forEach(slot => {
             let text = '';
@@ -237,9 +255,9 @@ class DesignWisdom {
                     w: slot.width * CONST.PHYSICAL.WIDTH,
                     h: slot.height * CONST.PHYSICAL.HEIGHT,
                     fontSize: slot.idealFontSize,
-                    // 注入主題字體
-                    fontFace: (slot.role === 'TITLE' || slot.role === 'SUBTITLE') ? theme.fonts.title : theme.fonts.body,
-                    color: (slot.role === 'TITLE' || slot.role === 'SUBTITLE') ? theme.primary : theme.text,
+                    // 注入主題字體 (優先使用範本 DNA)
+                    fontFace: (slot.role === 'TITLE' || slot.role === 'SUBTITLE') ? fontTitle : fontBody,
+                    color: (slot.role === 'TITLE' || slot.role === 'SUBTITLE') ? colorTitle : colorBody,
                     // 注入錨點與層次資訊 (未來可優化)
                     anchor: slot.anchor || null
                 });

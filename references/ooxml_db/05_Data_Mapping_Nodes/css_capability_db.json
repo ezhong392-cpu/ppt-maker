@@ -55,6 +55,16 @@
     "clip-path": {
         "allow": ["circle", "ellipse", "inset", "polygon"],
         "note": "基礎幾何裁切可映射至 PPT 原生形狀"
+    },
+    "svg-stroke-dasharray": {
+      "allow": ["dash", "dashDot", "dot", "sysDash", "sysDot"],
+      "implementation": "對應 DrawingML <a:prstDash>"
+    },
+    "svg-opacity": {
+      "allow": ["transparency"],
+      "note": "transparency = (1 - opacity) * 100",
+      "implementation": "對應 DrawingML <a:alpha>"
     }
   }
 }
+

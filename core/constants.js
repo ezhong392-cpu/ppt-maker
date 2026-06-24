@@ -4,14 +4,24 @@
  */
 
 module.exports = {
-    // 物理尺寸 (16:9)
-    PHYSICAL: {
-        WIDTH: 1920,
-        HEIGHT: 1080,
-        DPI: 192, // 10 Inch @ 192 DPI = 1920px
-        INCH_W: 10,
-        INCH_H: 5.625
-    },
+    // 物理尺寸 (支援動態變更)
+    PHYSICAL: (() => {
+        let width = 1920;
+        let height = 1080;
+        let inch_w = 13.33;
+        let inch_h = 7.5;
+        return {
+            get WIDTH() { return width; },
+            set WIDTH(val) { width = val; },
+            get HEIGHT() { return height; },
+            set HEIGHT(val) { height = val; },
+            get INCH_W() { return inch_w; },
+            set INCH_W(val) { inch_w = val; },
+            get INCH_H() { return inch_h; },
+            set INCH_H(val) { inch_h = val; },
+            DPI: 192
+        };
+    })(),
     
     // 預設樣式
     DEFAULTS: {

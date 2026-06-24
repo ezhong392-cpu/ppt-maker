@@ -415,27 +415,36 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                    `Q ${x} ${y} ${x + rx} ${y} Z`;
         }
 
-        function colorToHex(colorStr) {
-            if (!colorStr || colorStr === 'none' || colorStr === 'transparent') return 'none';
+        function resolveColor(computedVal, attrVal) {
+            let colorStr = computedVal || attrVal || '';
+            if (colorStr.trim().startsWith('var(')) {
+                colorStr = attrVal || computedVal || '';
+            }
+            if (!colorStr || colorStr === 'none' || colorStr === 'transparent') {
+                return { hex: 'none', alpha: 1 };
+            }
             colorStr = colorStr.trim();
             if (colorStr.startsWith('#')) {
                 let hex = colorStr.replace('#', '');
                 if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
-                return hex.toUpperCase();
+                return { hex: hex.toUpperCase(), alpha: 1 };
             }
             const rgbMatch = colorStr.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/i);
             if (rgbMatch) {
                 const r = parseInt(rgbMatch[1]).toString(16).padStart(2, '0');
                 const g = parseInt(rgbMatch[2]).toString(16).padStart(2, '0');
                 const b = parseInt(rgbMatch[3]).toString(16).padStart(2, '0');
-                return (r + g + b).toUpperCase();
+                const alpha = rgbMatch[4] !== undefined ? parseFloat(rgbMatch[4]) : 1;
+                return { hex: (r + g + b).toUpperCase(), alpha };
             }
             const colors = {
                 white: 'FFFFFF', black: '000000', red: 'FF0000', green: '00FF00', blue: '0000FF',
                 yellow: 'FFFF00', gray: '808080', silver: 'C0C0C0', gold: 'FFD700', orange: 'FFA500'
             };
-            if (colors[colorStr.toLowerCase()]) return colors[colorStr.toLowerCase()];
-            return 'none';
+            if (colors[colorStr.toLowerCase()]) {
+                return { hex: colors[colorStr.toLowerCase()], alpha: 1 };
+            }
+            return { hex: 'none', alpha: 1 };
         }
 
         function getAbsoluteCTM(el) {
@@ -465,6 +474,9 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             const tagName = node.tagName ? node.tagName.toLowerCase() : '';
             if (!tagName) return;
 
+            const grp = tagName === 'text' ? null : getImmediateGroup(node);
+            const groupId = grp ? (grp.id || 'grp_' + svgChildrenArray.indexOf(grp)) : null;
+
             const ignoreTags = ['defs', 'filter', 'lineargradient', 'radialgradient', 'stop', 'style', 'metadata', 'svg', 'pattern', 'use'];
             if (ignoreTags.includes(tagName)) return;
 
@@ -476,13 +488,14 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             }
 
             const style = window.getComputedStyle(node);
-            const fillAttr = node.getAttribute('fill') || style.fill || 'none';
+            const rawFillSrc = style.fill || node.getAttribute('fill') || 'none';
             let fill = 'none';
             let isGradient = false;
             let gradientInfo = null;
+            let fillExtraOpacity = 1;
 
-            if (fillAttr.startsWith('url(')) {
-                const gradId = fillAttr.substring(4, fillAttr.length - 1).replace(/['"]/g, '').replace('#', '');
+            if (rawFillSrc.startsWith('url(')) {
+                const gradId = rawFillSrc.substring(4, rawFillSrc.length - 1).replace(/['"]/g, '').replace('#', '');
                 const gradEl = document.getElementById(gradId);
                 if (gradEl && gradEl.tagName.toLowerCase() === 'pattern') {
                     return; // 跳過使用 pattern 填滿的元素
@@ -491,7 +504,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 if (gradEl) {
                     const stops = [];
                     gradEl.querySelectorAll('stop').forEach(stop => {
-                        const stopColorRaw = stop.getAttribute('stop-color') || window.getComputedStyle(stop).stopColor || stop.style.stopColor || '#000000';
+                        const stopStyle = window.getComputedStyle(stop);
+                        const resolvedStop = resolveColor(stopStyle.stopColor, stop.getAttribute('stop-color'));
                         const offsetRaw = stop.getAttribute('offset') || '0';
                         let offsetNum = 0;
                         if (offsetRaw.endsWith('%')) {
@@ -503,25 +517,31 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
                         stops.push({
                             offset: offsetNum,
-                            color: colorToHex(stopColorRaw),
-                            opacity: parseFloat(stop.getAttribute('stop-opacity') || '1')
+                            color: resolvedStop.hex,
+                            opacity: parseFloat(stop.getAttribute('stop-opacity') || stopStyle.stopOpacity || '1') * resolvedStop.alpha
                         });
                     });
                     
                     let angle = 90;
-                    if (gradEl.tagName.toLowerCase() === 'lineargradient') {
+                    let typeGradient = 'linear';
+                    const isRadial = gradEl.tagName.toLowerCase() === 'radialgradient';
+                    if (isRadial) {
+                        typeGradient = 'radial';
+                    } else if (gradEl.tagName.toLowerCase() === 'lineargradient') {
                         const x1 = parseFloat(gradEl.getAttribute('x1') || '0');
                         const y1 = parseFloat(gradEl.getAttribute('y1') || '0');
-                        const x2 = parseFloat(gradEl.getAttribute('x2') || '100');
+                        const x2 = parseFloat(gradEl.getAttribute('x2') || (gradEl.getAttribute('x2') === null ? '1' : '100'));
                         const y2 = parseFloat(gradEl.getAttribute('y2') || '0');
                         const dy = y2 - y1;
                         const dx = x2 - x1;
-                        angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+                        // 原生 PPT 角度比 SVG 旋轉 90 度，在此修正偏移
+                        angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI) + 90;
                         if (angle < 0) angle += 360;
+                        if (angle >= 360) angle -= 360;
                     }
                     
                     gradientInfo = {
-                        typeGradient: 'linear',
+                        typeGradient: typeGradient,
                         angle: angle,
                         stops: stops
                     };
@@ -529,16 +549,38 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     if (stops.length > 0) fill = stops[0].color;
                 }
             } else {
-                fill = colorToHex(fillAttr);
+                const resolvedFill = resolveColor(style.fill, node.getAttribute('fill'));
+                fill = resolvedFill.hex;
+                fillExtraOpacity = resolvedFill.alpha;
             }
 
-            const strokeAttr = node.getAttribute('stroke') || style.stroke || 'none';
-            const stroke = colorToHex(strokeAttr);
+            const rawStrokeSrc = style.stroke || node.getAttribute('stroke') || 'none';
+            let stroke = 'none';
+            let strokeExtraOpacity = 1;
+            if (rawStrokeSrc.startsWith('url(')) {
+                const gradId = rawStrokeSrc.substring(4, rawStrokeSrc.length - 1).replace(/['"]/g, '').replace('#', '');
+                const gradEl = document.getElementById(gradId);
+                if (gradEl) {
+                    const stops = [];
+                    gradEl.querySelectorAll('stop').forEach(stop => {
+                        const stopStyle = window.getComputedStyle(stop);
+                        const resolvedStop = resolveColor(stopStyle.stopColor, stop.getAttribute('stop-color'));
+                        stops.push(resolvedStop.hex);
+                    });
+                    if (stops.length > 0) stroke = stops[0];
+                }
+            } else {
+                const resolvedStroke = resolveColor(style.stroke, node.getAttribute('stroke'));
+                stroke = resolvedStroke.hex;
+                strokeExtraOpacity = resolvedStroke.alpha;
+            }
             const strokeWidth = parseFloat(node.getAttribute('stroke-width') || style.strokeWidth || '0') * strokeScale;
             
             const globalOpacity = parseFloat(node.getAttribute('opacity') || style.opacity || '1');
-            const fillOpacity = (node.getAttribute('fill-opacity') ? parseFloat(node.getAttribute('fill-opacity')) : 1) * globalOpacity;
-            const strokeOpacity = (node.getAttribute('stroke-opacity') ? parseFloat(node.getAttribute('stroke-opacity')) : 1) * globalOpacity;
+            const fillOpacityAttr = node.getAttribute('fill-opacity') || style.fillOpacity;
+            const fillOpacity = (fillOpacityAttr !== null && fillOpacityAttr !== undefined ? parseFloat(fillOpacityAttr) : 1) * globalOpacity * fillExtraOpacity;
+            const strokeOpacityAttr = node.getAttribute('stroke-opacity') || style.strokeOpacity;
+            const strokeOpacity = (strokeOpacityAttr !== null && strokeOpacityAttr !== undefined ? parseFloat(strokeOpacityAttr) : 1) * globalOpacity * strokeExtraOpacity;
 
             const dashArray = node.getAttribute('stroke-dasharray') || style.strokeDasharray || 'none';
             let isDashed = (dashArray !== 'none' && dashArray.trim() !== '');
@@ -614,11 +656,55 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     const ry = node.getAttribute('ry') ? parseFloat(node.getAttribute('ry')) : 0;
                     d = rectToPath(x, y, w, h, rx, ry);
                     isPathType = true;
+                } else if (tagName === 'image') {
+                    const href = node.getAttribute('href') || node.getAttribute('xlink:href') || '';
+                    let x = parseFloat(node.getAttribute('x') || '0');
+                    let y = parseFloat(node.getAttribute('y') || '0');
+                    let w = parseFloat(node.getAttribute('width') || '0');
+                    let h = parseFloat(node.getAttribute('height') || '0');
+
+                    let bbox = { x, y, width: w, height: h };
+                    try { bbox = node.getBBox(); } catch(e) {}
+
+                    const matrix = getAbsoluteCTM(node);
+                    const pt = svg.createSVGPoint();
+                    const corners = [
+                        { x: bbox.x,            y: bbox.y             },
+                        { x: bbox.x + bbox.width, y: bbox.y             },
+                        { x: bbox.x,            y: bbox.y + bbox.height },
+                        { x: bbox.x + bbox.width, y: bbox.y + bbox.height },
+                    ];
+                    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                    corners.forEach(c => {
+                        pt.x = c.x; pt.y = c.y;
+                        const trans = pt.matrixTransform(matrix);
+                        const mappedX = mapXFromViewport(trans.x);
+                        const mappedY = mapYFromViewport(trans.y);
+                        if (mappedX < minX) minX = mappedX;
+                        if (mappedY < minY) minY = mappedY;
+                        if (mappedX > maxX) maxX = mappedX;
+                        if (mappedY > maxY) maxY = mappedY;
+                    });
+
+                    const opacity = parseFloat(node.getAttribute('opacity') || style.opacity || '1');
+                    const hasClipPath = !!(node.getAttribute('clip-path') || style.clipPath && style.clipPath !== 'none');
+                    const allNodes = Array.from(document.querySelectorAll('*'));
+                    const elementIndex = allNodes.indexOf(node);
+
+                    results.push({
+                        tagName: 'image',
+                        href,
+                        x: minX,
+                        y: minY,
+                        w: maxX - minX,
+                        h: maxY - minY,
+                        transparency: Math.round((1 - opacity) * 100),
+                        hasClipPath,
+                        elementIndex,
+                        groupId
+                    });
                 }
             }
-
-            const grp = tagName === 'text' ? null : getImmediateGroup(node);
-            const groupId = grp ? (grp.id || 'grp_' + svgChildrenArray.indexOf(grp)) : null;
 
             if (tagName === 'text') {
                 let bbox = { x: 0, y: 0, width: 0, height: 0 };
@@ -646,27 +732,32 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
                 const textAnchor = node.getAttribute('text-anchor') || style.textAnchor || 'start';
 
-                const resolveColor = (fillVal) => {
-                    if (!fillVal || fillVal === 'none') return '000000';
-                    const fillStr = fillVal.trim();
-                    if (fillStr.startsWith('url(')) {
-                        const gradId = fillStr.substring(4, fillStr.length - 1).replace(/['"]/g, '').replace('#', '');
-                        const gradEl = document.getElementById(gradId);
-                        if (gradEl) {
-                            const firstStop = gradEl.querySelector('stop');
-                            if (firstStop) {
-                                return colorToHex(window.getComputedStyle(firstStop).stopColor || firstStop.getAttribute('stop-color') || '#000000');
+                const resolveTextClr = (val, attrVal) => {
+                    const resolved = resolveColor(val, attrVal);
+                    if (resolved.hex === 'none') {
+                        // Check if it's a gradient
+                        const fillStr = (val || attrVal || '').trim();
+                        if (fillStr.startsWith('url(')) {
+                            const gradId = fillStr.substring(4, fillStr.length - 1).replace(/['"]/g, '').replace('#', '');
+                            const gradEl = document.getElementById(gradId);
+                            if (gradEl) {
+                                const firstStop = gradEl.querySelector('stop');
+                                if (firstStop) {
+                                    const stopStyle = window.getComputedStyle(firstStop);
+                                    return resolveColor(stopStyle.stopColor, firstStop.getAttribute('stop-color')).hex;
+                                }
                             }
                         }
+                        return '000000';
                     }
-                    return colorToHex(fillStr);
+                    return resolved.hex;
                 };
 
                 const textRuns = [];
                 if (node.childNodes.length === 0) {
                     textRuns.push({
                         text: node.textContent,
-                        color: resolveColor(node.getAttribute('fill') || style.fill || '#000000')
+                        color: resolveTextClr(style.fill, node.getAttribute('fill'))
                     });
                 } else {
                     Array.from(node.childNodes).forEach(child => {
@@ -675,14 +766,14 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                             if (txt) {
                                 textRuns.push({
                                     text: txt,
-                                    color: resolveColor(node.getAttribute('fill') || style.fill || '#000000')
+                                    color: resolveTextClr(style.fill, node.getAttribute('fill'))
                                 });
                             }
                         } else if (child.nodeType === Node.ELEMENT_NODE && child.tagName.toLowerCase() === 'tspan') {
                             const childStyle = window.getComputedStyle(child);
                             const txt = child.textContent;
                             const tspanFill = child.getAttribute('fill') || childStyle.fill || style.fill || node.getAttribute('fill') || 'none';
-                            const stopColorHex = resolveColor(tspanFill);
+                            const stopColorHex = resolveTextClr(childStyle.fill, child.getAttribute('fill') || tspanFill);
 
                             if (txt) {
                                 textRuns.push({
@@ -720,6 +811,10 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 const rawCmds = parseSvgPath(d);
                 const matrix = getAbsoluteCTM(node);
                 const pt = svg.createSVGPoint();
+
+                // 檢查是否為無旋轉的完美圓形或橢圓，若是則直接使用 preset ellipse 渲染以維持平滑度
+                const isRotated = (Math.abs(matrix.b) > 0.001 || Math.abs(matrix.c) > 0.001);
+                const isCirclePreset = !isRotated && (tagName === 'circle' || tagName === 'ellipse') && (dashArray === 'none' || dashArray.trim() === '');
 
                 // 進行 CTM 變換並對位映射到 PPTX 投影片
                 const transformedCmds = rawCmds.map(cmd => {
@@ -813,6 +908,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     isDashed,
                     isGradient, gradientInfo,
                     custGeomXml,
+                    isCirclePreset,
                     groupId
                 });
             }
@@ -861,21 +957,24 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
         const { tagName, x, y, w, h, fill, stroke, strokeWidth, textInfo, textRuns, custGeomXml, isGradient, gradientInfo, fillOpacity, strokeOpacity, isDashed, groupId } = elem;
 
         // 加強版命名：結合 elementId 確保全域唯一性，並保留 GRP_ 標記供群組化
-        const baseName = groupId ? `GRP_${elementId}_${groupId}_MEMBER_${index}` : `ITEM_${elementId}_${index}`;
+        let finalObjectName = groupId ? `GRP_${elementId}_${groupId}_MEMBER_${index}` : `ITEM_${elementId}_${index}`;
+        if (isGradient && gradientInfo && gradientInfo.typeGradient === 'radial') {
+            finalObjectName += `_RADIALGRAD_`;
+        }
 
         const shapeOpts = {
             x: toInX(x),
             y: toInY(y),
             w: toInW(w),
             h: toInH(h),
-            objectName: baseName
+            objectName: finalObjectName
         };
 
         // 投影片邊界守衛（最後防線）
         const maxAllowedW = W_IN * 1.05;
         const maxAllowedH = H_IN * 1.05;
         if (shapeOpts.w > maxAllowedW || shapeOpts.h > maxAllowedH) {
-            console.warn(`  [BOUNDARY GUARD] ${baseName} 尺寸超出投影片 (${shapeOpts.w} x ${shapeOpts.h} IN)，已自動略過`);
+            console.warn(`  [BOUNDARY GUARD] ${finalObjectName} 尺寸超出投影片 (${shapeOpts.w} x ${shapeOpts.h} IN)，已自動略過`);
             continue;
         }
 
@@ -884,7 +983,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
         } else if (isGradient && gradientInfo) {
             shapeOpts.fill = {
                 type: 'gradient',
-                typeGradient: 'linear',
+                typeGradient: gradientInfo.typeGradient || 'linear',
                 angle: gradientInfo.angle,
                 stops: gradientInfo.stops.map(st => ({
                     offset: st.offset,
@@ -908,6 +1007,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 transparency: Math.min(100, Math.max(0, lineTransVal)),
                 dashType: isDashed ? 'dash' : 'solid'
             };
+        } else {
+            shapeOpts.line = { type: 'none' };
         }
 
         // 3.1 文字元素 (text)
@@ -935,7 +1036,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
             const boxY = y - (textInfo.fontSize * 0.08);
 
-            let textObjectName = baseName;
+            let textObjectName = finalObjectName;
             if (isGradient && gradientInfo) {
                 const textGradPlaceholder = `TEXT_GRAD_${pathCount++}`;
                 textObjectName = textGradPlaceholder;
@@ -994,14 +1095,152 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
         
         // 3.2 向量幾何路徑元素 (path)
         else if (tagName === 'path') {
-            if (!custGeomXml) continue;
+            if (elem.isCirclePreset) {
+                // 直接使用 PPTX 原生 ellipse Preset Shape，避免 custGeom Bezier 曲線造成的鋸齒變形
+                slide.addShape(pres.ShapeType.ellipse, shapeOpts);
+                shapeCount++;
+            } else {
+                if (!custGeomXml) continue;
 
-            const placeholderName = `${baseName}_PATH_${pathCount++}`;
-            shapeOpts.objectName = placeholderName;
+                const placeholderName = `${finalObjectName}_PATH_${pathCount++}`;
+                shapeOpts.objectName = placeholderName;
 
-            slide.addShape(pres.ShapeType.rect, shapeOpts);
-            replacements[placeholderName] = custGeomXml;
-            shapeCount++;
+                slide.addShape(pres.ShapeType.rect, shapeOpts);
+                replacements[placeholderName] = custGeomXml;
+                shapeCount++;
+            }
+        }
+        
+        // 3.3 圖片元素 (image)
+        else if (tagName === 'image' && elem.href) {
+            let imgPath = '';
+            if (elem.href.startsWith('data:image/')) {
+                // Base64 處理，解碼寫入臨時目錄
+                try {
+                    const match = elem.href.match(/^data:image\/(\w+);base64,(.+)$/);
+                    if (match) {
+                        const ext = match[1];
+                        const base64Data = match[2];
+                        const tempHarvestPath = path.join(path.dirname(svgPath), '..', 'temp_harvest');
+                        fs.mkdirSync(tempHarvestPath, { recursive: true });
+                        const tempFile = path.join(tempHarvestPath, `svg_embedded_${Date.now()}_${index}.${ext}`);
+                        fs.writeFileSync(tempFile, Buffer.from(base64Data, 'base64'));
+                        imgPath = tempFile;
+                    }
+                } catch (e) {
+                    console.error(`  [SVG Engine] ❌ Base64 解碼失敗:`, e);
+                }
+            } else {
+                // 本地相對路徑處理
+                const possiblePaths = [
+                    path.resolve(path.dirname(svgPath), elem.href),
+                    path.resolve(svgPath, '..', '..', 'user_images', path.basename(elem.href)),
+                    path.resolve(svgPath, '..', '..', elem.href)
+                ];
+                for (let p of possiblePaths) {
+                    if (fs.existsSync(p)) {
+                        imgPath = p;
+                        break;
+                    }
+                }
+            }
+
+            if (imgPath && fs.existsSync(imgPath) && elem.hasClipPath && elem.elementIndex !== undefined) {
+                try {
+                    const processedDir = path.join(path.dirname(svgPath), '..', 'temp_harvest', 'processed');
+                    fs.mkdirSync(processedDir, { recursive: true });
+                    const targetClipPng = path.join(processedDir, `clipped_img_${Date.now()}_${index}.png`);
+
+                    const clipPage = await playwrightBrowser.newPage({
+                        viewport: { width: 1920, height: 1080 }
+                    });
+                    
+                    const htmlContent = `
+                        <!DOCTYPE html>
+                        <html>
+                        <head>
+                            <style>
+                                * { margin: 0; padding: 0; box-sizing: border-box; }
+                                body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+                                svg { display: block; position: absolute; top: 0; left: 0; }
+                            </style>
+                        </head>
+                        <body>
+                            ${svgContent}
+                        </body>
+                        </html>
+                    `;
+                    await clipPage.setContent(htmlContent);
+
+                    // 在瀏覽器中，使我們想要擷取的這張 image 之外的所有其他主要層級元素隱藏 (只顯示這張 image 以及它依賴的 clipPath / defs 元素)
+                    // 以免其他重疊的向量圖案一併被截圖進來。
+                    await clipPage.evaluate((elIdx) => {
+                        const targetEl = document.querySelectorAll('*')[elIdx];
+                        if (targetEl) {
+                            // 隱藏所有非 targetEl 且不是其祖先，也不是 defs/clipPath 等依賴項的 SVG 元素
+                            const allSvgElements = Array.from(document.querySelector('svg').querySelectorAll('*'));
+                            
+                            // 獲取 targetEl 的所有祖先
+                            const ancestors = [];
+                            let curr = targetEl.parentElement;
+                            while (curr && curr.tagName.toLowerCase() !== 'svg') {
+                                ancestors.push(curr);
+                                curr = curr.parentElement;
+                            }
+
+                            allSvgElements.forEach(el => {
+                                const tag = el.tagName.toLowerCase();
+                                if (tag === 'defs' || tag === 'clippath' || tag === 'lineargradient' || tag === 'radialgradient' || tag === 'pattern' || tag === 'style') {
+                                    return; // 這些是用於定義的，不能隱藏
+                                }
+                                if (el === targetEl || ancestors.includes(el) || el.contains(targetEl)) {
+                                    return; // 自己和祖先不能隱藏
+                                }
+                                // 如果 el 位於 targetEl 的內部（雖然 image 沒子元素，但做防禦式判斷）
+                                if (targetEl.contains(el)) {
+                                    return;
+                                }
+                                // 其他全部隱藏
+                                el.style.display = 'none';
+                            });
+                        }
+                    }, elem.elementIndex);
+
+                    // 定位並截圖
+                    const elementLocator = clipPage.locator('svg').first().locator(`xpath=(//*)[${elem.elementIndex + 1}]`);
+                    await elementLocator.screenshot({
+                        path: targetClipPng,
+                        omitBackground: true,
+                        type: 'png'
+                    });
+
+                    await clipPage.close();
+
+                    if (fs.existsSync(targetClipPng)) {
+                        console.log(`  [SVG Engine] ✂️ 圖片成功套用 clip-path 截圖並儲存至: ${targetClipPng}`);
+                        imgPath = targetClipPng;
+                    }
+                } catch (err) {
+                    console.error(`  [SVG Engine] ❌ 處理 clip-path 圖片擷取失敗:`, err);
+                }
+            }
+
+            if (imgPath && fs.existsSync(imgPath)) {
+                const imgOpts = {
+                    path: imgPath,
+                    x: shapeOpts.x,
+                    y: shapeOpts.y,
+                    w: shapeOpts.w,
+                    h: shapeOpts.h,
+                    sizing: { type: 'contain', position: 'center' },
+                    objectName: shapeOpts.objectName,
+                    ...(elem.transparency !== undefined && { transparency: elem.transparency })
+                };
+                slide.addImage(imgOpts);
+                shapeCount++;
+            } else {
+                console.warn(`  [SVG Engine] ⚠️ 圖片資源不存在，跳過: ${elem.href}`);
+            }
         }
     }
 

@@ -4,9 +4,25 @@
 
 ## 執行流程
 
+### Stage -1: 頁面級 Icon 清單對齊（必做，不可跳過）🆕
+
+在開始任何一個 Icon 的 Stage 0 之前，必須先完成「全頁 Icon 清單宣告表」：
+
+| # | Icon ID | 對應標籤文字（完整複製，不得縮寫） | 視覺概念（一句話，必須與標籤語意一致） | 風格系列（統一填入） |
+|---|---------|-------------------------------|-------------------------------------|-------------------|
+| 1 | icon_01 | 「範例標籤」                   | 描述該 Icon 要呈現的核心幾何與語意 | 科技扁平 / 依簡報指定風格 |
+
+規則：
+- ⚠️ 「對應標籤文字」必須從投影片內容原文複製，**禁止改寫或縮寫**。
+- ⚠️ 「視覺概念」必須能在語意上直接解釋「對應標籤文字」，如有模糊必須重寫。
+- ⚠️ 「風格系列」全頁必須填入**同一個值**，確保視覺一致性。
+- ⚠️ 此表必須存入 `{專案目錄}/scratch/content/icon_page_{n}_roster.md`。
+- ⚠️ 此表是後續所有 Stage 0 的「語意錨點」，Stage 0A 必須引用此表，不得自行重新推理。
+
 ### Stage 0: 概念拆解、三維判斷與立體感建立
 
 #### Step 0A：主題分析與視覺元件推理
+0. **語意錨定（Semantic Anchoring）**：從 `icon_page_{n}_roster.md` 取出此 Icon 的「對應標籤文字」，將其列於此 Stage 0A 分析的第一行，格式：`【語意錨點】本 Icon 代表：{標籤文字}`。後續所有推理與繪製必須能追溯回此錨點。
 1. 分析用戶主題（例如：「道路救援」）。
 2. 推理出代表該主題的視覺元件（例如：拖吊車、工具、地圖點）。
 3. 找出對應的 Twemoji（例如：🚐, 🔧, 📍）。
@@ -78,7 +94,25 @@
 1. 座標重計算：在畫布（icon: 64x64, deco: 1600x900）上重新規劃。
 2. **PPT 相容渲染**：強制禁止任何 `<filter>`。
 3. **素材記錄**：將來源 URL 寫入 `scratch/content/svg_sources.md`。
-4. 呼叫 `write_to_file` 將 SVG 寫入 `outputs/assets/{資產ID}.svg`。
+4: 呼叫 `write_to_file` 將 SVG 寫入 `outputs/assets/{資產ID}.svg`。
+
+### Stage 2.5: 批量一致性審查（Batch Consistency Audit）🆕
+
+所有頁面 Icon 皆完成 Stage 2 後，必須執行此審查，禁止跳過：
+
+**檢查清單（每項填 ✅/❌，任一 ❌ 必須修正後再提交）**：
+
+| 檢查項目 | 說明 |
+|---------|------|
+| 語意對齊 | 逐一對照 `icon_page_{n}_roster.md`，確認每個 Icon 的視覺是否能讓觀眾聯想到標籤文字 |
+| 風格一致 | stroke-width / 圓角半徑 / 主色系 / 幾何繁簡度在全頁所有 Icon 中是否統一 |
+| 尺寸一致 | 所有 Icon viewBox 尺寸是否相同（禁止混用 64x64 與 100x100） |
+| 細節完整 | 每個 Icon 的主要幾何要素（例如齒輪的齒、盾牌的紋路）是否完整且清晰 |
+| 視覺重心 | 每個 Icon 的視覺重心是否在 viewBox 的中央區域（避免偏角） |
+
+審查結論必須寫入 `icon_page_{n}_roster.md` 底部：
+- PASS：進入 GATE 2.5。
+- FAIL：指出具體問題的 Icon ID 與修正說明，修正後重做此審查。
 
 ## 輸出規範（PPT 相容）
 - `icon_asset`: `viewBox="0 0 64 64"`
@@ -86,6 +120,18 @@
 - 預設光源方向：左上角
 - **嚴禁：任何 filter 元素**
 - 檔案路徑：`outputs/assets/`
+
+### 輸出至 Manifest 規範
+Icon Engine 完成 SVG 後，manifest 元素類型（renderAs）必須使用 **programmatic_vector**（而非 `icon_asset`），以走原生 OOXML 轉換路徑：
+```json
+{
+  "renderAs": "programmatic_vector",
+  "ooxml": { "path": "outputs/assets/{icon_id}.svg", "x_px": ..., "y_px": ..., "w_px": ..., "h_px": ... },
+  "evidence": { "ooxml_attempted": true, "verdict": "複雜路徑，走 SVG→OOXML 轉換", "ref": "VECTOR_GOVERNANCE.md §4 C" }
+}
+```
+`icon_asset` 只在 `programmatic_vector` 轉換失敗時作為 fallback，evidence 中必須記錄失敗原因。
+
 
 ---
 

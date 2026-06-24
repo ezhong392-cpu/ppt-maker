@@ -12,10 +12,11 @@ class BlueprintManager {
         this.indexedDb = new Map(); // key: "T{count}-P{count}", value: Array of slides
     }
 
-    /**
+     /**
      * 初始化：載入 JSON 並建立特徵索引
+     * @param {string|null} projectPath 專案根目錄，若未提供則預設使用 process.cwd()
      */
-    init() {
+    init(projectPath = null) {
         if (this.cache) return;
         console.log(`🔍 [Blueprint] 正在初始化佈局索引庫...`);
         try {
@@ -25,24 +26,51 @@ class BlueprintManager {
             // 優先權過濾：選擇具備現代感的範本關鍵字
             const curatedKeywords = ['Modern', 'Corporate', 'Tech', 'Minimal', 'Clean', 'Presentation'];
 
-            this.cache.forEach(file => {
-                const isCurated = curatedKeywords.some(k => file.filename.toLowerCase().includes(k.toLowerCase()));
-                file.slides.forEach(slide => {
-                    const signature = this.getSignature(slide);
-                    if (!this.indexedDb.has(signature)) {
-                        this.indexedDb.set(signature, []);
-                    }
-                    this.indexedDb.get(signature).push({
-                        id: `${file.filename}_S${slide.slide_index}`,
-                        dimensions: file.dimensions,
-                        shapes: slide.shapes,
-                        rank: isCurated ? 10 : 1 // 優先級評分
+            // 輔助函式：建立特徵索引並指派優先權
+            const loadRecords = (records, defaultRankVal = null) => {
+                records.forEach(file => {
+                    const isCurated = curatedKeywords.some(k => file.filename.toLowerCase().includes(k.toLowerCase()));
+                    file.slides.forEach(slide => {
+                        const signature = this.getSignature(slide);
+                        if (!this.indexedDb.has(signature)) {
+                            this.indexedDb.set(signature, []);
+                        }
+                        
+                        // 若為專案專屬 DNA，指派 rank = 100；否則使用系統預設 10 或 1
+                        const finalRank = (defaultRankVal !== null) ? defaultRankVal : (isCurated ? 10 : 1);
+                        
+                        this.indexedDb.get(signature).push({
+                            id: `${file.filename}_S${slide.slide_index}`,
+                            dimensions: file.dimensions,
+                            shapes: slide.shapes,
+                            rank: finalRank // 優先級評分
+                        });
                     });
                 });
-            });
+            };
+
+            // 1. 載入全域預設佈局庫
+            loadRecords(this.cache);
+
+            // 2. 載入專案隔離佈局庫 (如果存在)
+            const targetProjPath = projectPath || process.cwd();
+            if (targetProjPath) {
+                const localDbPath = path.resolve(targetProjPath, 'scratch/template_dna/layout_db.json');
+                if (fs.existsSync(localDbPath)) {
+                    console.log(`🔍 [Blueprint] 發現專案專屬範本資料庫，載入中...: ${localDbPath}`);
+                    try {
+                        const localRaw = fs.readFileSync(localDbPath, 'utf8');
+                        const localDb = JSON.parse(localRaw);
+                        loadRecords(localDb, 100); // 設為最高優先權 100
+                        console.log(`✅ [Blueprint] 專案專屬佈局載入成功。`);
+                    } catch (localErr) {
+                        console.error(`⚠️ [Blueprint] 讀取專案專屬資料庫失敗: ${localErr.message}`);
+                    }
+                }
+            }
+
             console.log(`✅ [Blueprint] 索引完畢，共計 ${this.indexedDb.size} 組獨特佈局特徵。`);
         } catch (err) {
-
             console.error(`❌ [Blueprint] 初始化失敗: ${err.message}`);
         }
     }
@@ -66,8 +94,10 @@ class BlueprintManager {
         const candidates = this.indexedDb.get(signature);
 
         if (candidates && candidates.length > 0) {
-            // 隨機回傳一個候選者以增加變化
-            return candidates[Math.floor(Math.random() * candidates.length)];
+            // 優先挑選最高優先度 (rank) 的藍圖，若有專案專屬的 (rank 100) 則保證被優先使用
+            const maxRank = Math.max(...candidates.map(c => c.rank || 1));
+            const bestCandidates = candidates.filter(c => (c.rank || 1) === maxRank);
+            return bestCandidates[Math.floor(Math.random() * bestCandidates.length)];
         }
 
         // 若無精準匹配，進行模糊搜索 (找數量最接近的)
@@ -80,7 +110,11 @@ class BlueprintManager {
             const diff = Math.abs(st - textCount) + Math.abs(sp - picCount);
             if (diff < minDiff) {
                 minDiff = diff;
-                bestMatch = list[0];
+                
+                // 模糊匹配中同樣挑選該分類下 rank 最高的藍圖
+                const maxRank = Math.max(...list.map(c => c.rank || 1));
+                const bestList = list.filter(c => (c.rank || 1) === maxRank);
+                bestMatch = bestList[Math.floor(Math.random() * bestList.length)];
             }
         }
         return bestMatch;
@@ -108,7 +142,46 @@ class BlueprintManager {
                 name: `${last.name} (Dynamic Copy ${i})`
             });
         }
-        return { ...blueprint, shapes };
+    }
+
+    /**
+     * 讀取並加載範本色彩與字型 DNA (aesthetic_archetypes.json)
+     * @param {string} projectPath 專案根目錄
+     * @returns {Object|null} 範本色彩與字型 DNA
+     */
+    loadAestheticDna(projectPath) {
+        const localAestheticPath = path.resolve(projectPath, 'scratch/template_dna/aesthetic_archetypes.json');
+        if (fs.existsSync(localAestheticPath)) {
+            try {
+                const data = JSON.parse(fs.readFileSync(localAestheticPath, 'utf8'));
+                if (data && data.length > 0) {
+                    return data[data.length - 1].archetypes;
+                }
+            } catch (e) {
+                console.error(`[BlueprintManager] 讀取 aesthetic_archetypes 失敗: ${e.message}`);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 取得當前範本的投影片尺寸
+     * @param {string} projectPath 專案根目錄
+     * @returns {Object|null} { w: cx_emu, h: cy_emu, ratio }
+     */
+    getDimensions(projectPath) {
+        const localDbPath = path.resolve(projectPath, 'scratch/template_dna/layout_db.json');
+        if (fs.existsSync(localDbPath)) {
+            try {
+                const data = JSON.parse(fs.readFileSync(localDbPath, 'utf8'));
+                if (data && data.length > 0) {
+                    return data[data.length - 1].dimensions;
+                }
+            } catch (e) {
+                console.error(`[BlueprintManager] 讀取 layout_db 尺寸失敗: ${e.message}`);
+            }
+        }
+        return null;
     }
 }
 

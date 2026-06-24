@@ -26,7 +26,7 @@
   │       → OOXML_SHAPE（視覺降級，但可編輯）
   │
   └─ 有 linear-gradient 填色
-       → SCREENSHOT_SINGLE（pptxgenjs 不支援 gradient fill）
+       → OOXML_SHAPE + fill: { type:'gradient', stops:[...] } ✅ (參考 r10)
 ```
 
 > [!IMPORTANT]
@@ -142,12 +142,55 @@ slide.addShape(pres.ShapeType.roundRect, {
 
 ---
 
+## 情況 E：漸層填充的卡片
+
+```javascript
+slide.addShape(pres.ShapeType.roundRect, {
+    x: toInX(x_px), y: toInY(y_px),
+    w: toInX(w_px), h: toInY(h_px),
+    fill: {
+        type: 'gradient',
+        angle: 90, // 漸層角度 (0=水平, 90=垂直)
+        stops: [
+            { color: 'FF8A00', offset: 0 },
+            { color: 'DA1B60', offset: 100 }
+        ]
+    },
+    rectRadius: 0.1
+});
+```
+
+**manifest 模板：**
+```json
+{
+  "id": "gradient-card",
+  "renderAs": "OOXML_SHAPE",
+  "evidence": "recipes/r3_card_panel.md → linear-gradient → roundRect + gradient fill",
+  "ooxml": {
+    "shapeType": "ROUNDED_RECTANGLE",
+    "x_px": 100, "y_px": 100, "w_px": 400, "h_px": 300,
+    "fill": {
+      "type": "gradient",
+      "angle": 90,
+      "stops": [
+        { "color": "FF8A00", "offset": 0 },
+        { "color": "DA1B60", "offset": 100 }
+      ]
+    },
+    "rectRadius": 0.1
+  }
+}
+```
+
+---
+
 ## CSS → OOXML 換算速查
 
 | CSS | pptxgenjs | 換算 |
 |---|---|---|
 | `background: #HEX` | `fill.color: 'HEX'` | 去掉 `#` |
 | `background: rgba(R,G,B,A)` | `fill.color` + `fill.transparency` | hex(R,G,B), t=(1-A)*100 |
+| `background: linear-gradient(...)` | `fill: { type: 'gradient', stops: [...] }` | 參考 r10_gradient_fill.md |
 | `opacity: 0.X` | `fill.transparency` | (1-0.X)*100 |
 | `border-radius: Xpx` | `rectRadius` | X / Math.min(w,h) |
 | `border: Xpx solid #HEX` | `line.color + line.width` | width = X（pt） |
