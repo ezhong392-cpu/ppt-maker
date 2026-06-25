@@ -1,61 +1,67 @@
-# Project Structure Specification (專案目錄結構規範 V4.1)
+# PPT-Maker Project Structure (V5)
 
-為了避免簡報專案產出物與 Skill 核心程式碼混淆，並防止不同層級的資產相互污染，所有簡報專案必須嚴格遵守以下目錄結構。
+本專案採用嚴格的「SVG-First Design + OOXML Native Compilation」架構。
+所有資料夾與檔案路徑必須嚴格遵守以下定義，引擎 (`engine.js`) 僅認可此處定義之路徑。
 
-## 📁 目錄結構樹
+> **ℹ️ 核心技能指南參考**
+> - 流程控制請參閱 `COMMANDER.md`
+> - 語法限制請參閱 `SVG_SAFE_SUBSET.md`
+> - **設計品質限制與排版邏輯請參閱 `DESIGN_MASTER_GUIDE.md`**
 
-```
-{ProjectRoot}/                          ← 簡報專案根目錄（由使用者指定，非 Skill 目錄）
+```text
+{ProjectRoot}/                              ← 簡報專案根目錄
 │
-├── templates/                          ← [新增] 使用者簡報設計範本放置區 (*.pptx)
+├── user_images/                            ← 使用者提供的圖片素材（AI 唯讀，用於插入簡報）
 │
-├── render_manifest.json                ← AI 在 GATE 1 後產出，GATE 3 前不可修改
+├── assets/                                 ← 🎨 視覺資產庫（階段三產出，全 SVG）
+│   ├── elements/                           ← Step 1：出現在頁面上的每個語意單元（除了純文字以外），包含所有 Icon、裝飾品、幾何圖形等都必須在此分類存放與記錄。
+│   │   ├── slide_1/                        ← 必須以 slide_n 作為資料夾分類！
+│   │   │   ├── {elem_id}.svg                  
+│   │   │   └── index.md                    ← 該頁零件清單索引與用途記錄
+│   │   └── slide_2/
+│   ├── preview_slides/                     ← Step 2：頁面級 SVG 組裝完成稿 (設計草稿)
+│   │   └── slide_{n}.svg                  
+│   └── provenance.md                       ← Step 3：設計來源追溯表（記錄每一個物件 SVG 畫法或素材來源的「原始網站網址」，絕對不可以只寫該物件現在被存在哪裡）。
 │
-├── scratch/                            ← [唯讀鎖] GATE 2 之後 AI 不得修改以下子目錄內容
-│   ├── template_dna/                   ← [新增] AI 解析範本萃取之設計 DNA 隔離區
-│   │   ├── ingested_log.json           ← 已導入範本檔案 Hash 紀錄 (防重複解析)
-│   │   ├── layout_db.json              ← 投影片佈局特徵與座標資料庫
-│   │   └── aesthetic_archetypes.json   ← 主題色彩與字型 Archetypes 資料庫
-│   ├── blueprints/                     ← GATE 0/1 視覺藍圖
-│   │   ├── slide_{n}_vision.txt        ← [STAGE V] 視覺意圖宣言
-│   │   └── slide_{n}_sketch.txt        ← [GATE 0] 版面草圖
-│   ├── content/                        ← 文案、大綱與素材來源記錄
-│   │   ├── slide_outline.md            ← 🛑 [GATE 0.5] 投影片文字大綱與詳細內容（使用者確認後唯讀）
-│   │   ├── design_style.md             ← 🛑 [GATE 0.5] 設計風格意圖卡（使用者確認後唯讀）
-│   │   └── svg_sources.md              ← Icon 素材來源 URL
-│   └── audit/                          ← [引擎自動寫入] 文字健康報告
-│       ├── gate31_health_report.md     ← GATE 3.1：資產完整性檢查報告
-│       ├── gate31_patch_log.md         ← GATE 3.1：自動修補記錄
-│       └── gate35_report.md            ← GATE 3.5：最終審核文字報告
+├── scratch/                                ← 🧠 AI 工作區（草稿與中間文件）
+│   ├── blueprints/                         ← 階段二：文字大綱與畫面設計企劃
+│   │   ├── outline.md                      ← 逐頁文字稿
+│   │   └── design_system_and_brief.md      ← 畫面設計系統（網格、字級、色彩）與逐頁佈局描述
+│   ├── content/                            ← 設計規格與風格文件（僅限 Icon 引擎內部作業檔）
+│   │   ├── icon_page_{n}_roster.md         ← (Icon Engine) 該頁圖示的語意錨點與一致性審查表
+│   │   └── icon_design_plan.md             ← (Icon Engine) 單一圖示的幾何與光影規劃藍圖
+│   └── audit/                              ← 階段四：轉譯審核報告
+│       └── compile_report.md               ← SVG 轉 OOXML 的逐元素結果報告
 │
-└── outputs/                            ← [引擎寫入區]
-    ├── assets/
-    │   ├── designs/                    ← 🔒 SVG 設計稿原件（AI 確認後不可變）
-    │   │   └── slide_{n}_design.svg
-    │   ├── icons/                      ← Icon Engine 產出的 SVG icon
-    │   │   └── {elem_id}.svg
-    │   ├── screenshots/                ← Playwright 截圖「單一網頁元素」作為投影片素材
-    │   │   └── {elem_id}.png           ← 例：截圖某個圖表或網頁區塊，嵌入投影片
-    │   ├── generated/                  ← AI generate_image 產出
-    │   │   └── {elem_id}.png
-    │   └── working_copies/             ← 引擎操作用臨時副本（可被覆蓋）
-    │       └── {filename}_work.svg
-    ├── audits/                         ← 📸 PPTX 渲染截圖（GATE 3.5 品質比對用）
-    │   └── pptx_slide_{n}.png          ← LibreOffice 渲染 PPTX 後的截圖，AI 比對設計稿用
-    ├── temp/                           ← 引擎中間產物（可被清除）
-    │   ├── audit_slide_{n}.html        ← GATE 2.5：Playwright 沙盒 HTML（整頁合成用）
-    │   └── audit_slide_{n}.png         ← GATE 2.5：整頁合成預覽截圖（AI 自我審查，非最終稿）
-    └── presentation.pptx               ← 最終產出
+├── render_manifest.json                    ← ⚙️ 引擎驅動主檔（紀錄轉譯指示）
+│
+└── outputs/                                ← 🚀 引擎產出區
+    ├── temp/                               ← 引擎中間產物（隨時可清除）
+    │   └── cache/                          ← 圖片處理暫存區
+    ├── audits/                             ← PPTX 真實渲染截圖（AI 必須將此處產出的簡報真實截圖，與 assets/preview_slides/slide_{n}.svg 進行比對，確認狀態是否完全一致）。
+    │   └── pptx_slide_{n}.png
+    └── presentation.pptx                   ← 最終 PPTX 產出
 ```
 
-## 📸 PNG 職責一覽表（避免混淆）
+## 🔒 資料夾讀寫規範
 
-| 目錄位置 | 檔案名稱 | 圖像層級 | 產生與使用者 | 產生時機 | 用途說明 |
-|---|---|---|---|---|---|
-| `outputs/assets/screenshots/` | `{elem_id}.png` | 單一網頁元素 | 引擎擷取，簡報引用 | GATE 2 | 作為簡報投影片中引用的**輸入素材**（如特定網頁表格或圖形區塊）。 |
-| `outputs/temp/` | `audit_slide_{n}.png` | 整頁模擬預覽 | 引擎模擬，AI 比對 | GATE 2.5 | 使用瀏覽器將 SVG 與素材合成之整頁外觀，供 AI 自我審核佈局是否正確，為**臨時中間產物**。 |
-| `outputs/audits/` | `pptx_slide_{n}.png` | 整頁真實渲染 | 引擎/LibreOffice 轉換，AI 比對 | GATE 3.5 | 真實 PPTX 頁面轉換之截圖，供 AI 最終比對 PPTX 實際表現與 SVG 設計原意是否一致。 |
+1. **`assets/` (資產庫)**
+   - AI 在 **階段三 (Asset Generation)** 負責建立與寫入。
+   - 所有的設計都必須是 `.svg` 格式，並且嚴格遵守 `SVG_SAFE_SUBSET.md` 規範。
+   - `engine.js` 在編譯時，僅從此處讀取設計稿進行轉譯。
 
-## 🔒 已確認設計稿不可變原則限制
-1. 任何對 `outputs/assets/designs/` 下的設計稿進行原地修改、寫入或覆蓋的行為均屬違規。
-2. 引擎需要預處理或讀取設計稿時，必須先複製至 `outputs/assets/working_copies/` 下，並僅在工作副本上進行修改或轉換。
+2. **`scratch/` (草稿區)**
+   - AI 專屬的思考與企劃存放區。所有中介規劃（文字稿、排版描述）必須寫入此區。
+
+3. **`outputs/` (引擎產出)**
+   - **禁止 AI 手動修改**此資料夾內的檔案。
+   - 最終簡報檔 `presentation.pptx` 完全由 `engine.js` 根據 `assets/preview_slides/` 的 SVG 編譯生成。
+
+## ⚠️ 嚴格禁止的舊路徑
+
+為確保專案乾淨，嚴禁建立或使用以下舊版遺留路徑：
+- `outputs/assets/` (已統一移至根目錄 `assets/`)
+- `.sandbox/`
+- `temp_harvest/`
+- `outputs/assets/working_copies/` 
+- `outputs/assets/screenshots/`

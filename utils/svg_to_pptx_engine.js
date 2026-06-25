@@ -477,7 +477,13 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             const grp = tagName === 'text' ? null : getImmediateGroup(node);
             const groupId = grp ? (grp.id || 'grp_' + svgChildrenArray.indexOf(grp)) : null;
 
-            const ignoreTags = ['defs', 'filter', 'lineargradient', 'radialgradient', 'stop', 'style', 'metadata', 'svg', 'pattern', 'use'];
+            // ─── V5.0 源頭阻絕 (Fail-Fast) ───
+            const forbiddenTags = ['filter', 'pattern', 'mask', 'clippath'];
+            if (forbiddenTags.includes(tagName)) {
+                throw new Error(`[SVG-to-PPTX] 嚴格阻絕: 不支援的標籤 <${tagName}>。請修改 SVG，僅使用實體幾何或多層次實色形狀，禁止使用濾鏡、網格或遮罩！`);
+            }
+
+            const ignoreTags = ['defs', 'lineargradient', 'radialgradient', 'stop', 'style', 'metadata', 'svg', 'use'];
             if (ignoreTags.includes(tagName)) return;
 
             if (tagName === 'g') {
@@ -842,12 +848,18 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
                 let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
                 transformedCmds.forEach(cmd => {
-                    if (cmd.x !== undefined && cmd.y !== undefined) {
-                        if (cmd.x < minX) minX = cmd.x;
-                        if (cmd.x > maxX) maxX = cmd.x;
-                        if (cmd.y < minY) minY = cmd.y;
-                        if (cmd.y > maxY) maxY = cmd.y;
-                    }
+                    ['x', 'x1', 'x2'].forEach(k => {
+                        if (cmd[k] !== undefined) {
+                            if (cmd[k] < minX) minX = cmd[k];
+                            if (cmd[k] > maxX) maxX = cmd[k];
+                        }
+                    });
+                    ['y', 'y1', 'y2'].forEach(k => {
+                        if (cmd[k] !== undefined) {
+                            if (cmd[k] < minY) minY = cmd[k];
+                            if (cmd[k] > maxY) maxY = cmd[k];
+                        }
+                    });
                 });
 
                 if (minX === Infinity || maxX === -Infinity) return;
@@ -895,6 +907,29 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         `<a:path w="${wInt}" h="${hInt}" fill="norm">${ooxmlCmdsXml}</a:path>` +
                         `</a:pathLst>` +
                         `</a:custGeom>`;
+                }
+
+                if (isGradient && gradientInfo) {
+                    let gradFillXml = `<a:gradFill rotWithShape="1"><a:gsLst>`;
+                    gradientInfo.stops.forEach(st => {
+                        let offsetVal = st.offset;
+                        if (isNaN(offsetVal) || offsetVal === undefined || offsetVal === null) offsetVal = 0;
+                        const pos = Math.round(offsetVal * 100000);
+                        const finalOpacity = st.opacity !== undefined ? (st.opacity * (fillOpacity !== undefined ? fillOpacity : 1)) : (fillOpacity !== undefined ? fillOpacity : 1);
+                        let alphaXml = '';
+                        if (finalOpacity < 1) {
+                            alphaXml = `<a:alpha val="${Math.round(finalOpacity * 100000)}"/>`;
+                        }
+                        gradFillXml += `<a:gs pos="${pos}"><a:srgbClr val="${st.color}">${alphaXml}</a:srgbClr></a:gs>`;
+                    });
+                    gradFillXml += `</a:gsLst>`;
+                    
+                    let angleVal = gradientInfo.angle;
+                    if (isNaN(angleVal) || angleVal === undefined || angleVal === null) angleVal = 90;
+                    const angVal = Math.round(angleVal * 60000);
+                    
+                    gradFillXml += `<a:lin ang="${angVal}" scaled="1"/></a:gradFill>`;
+                    custGeomXml += gradFillXml;
                 }
 
                 results.push({
@@ -970,10 +1005,11 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             objectName: finalObjectName
         };
 
-        // 投影片邊界守衛（最後防線）
-        const maxAllowedW = W_IN * 1.05;
-        const maxAllowedH = H_IN * 1.05;
-        if (shapeOpts.w > maxAllowedW || shapeOpts.h > maxAllowedH) {
+        // 投影片邊界守衛（最後防線）- 排除剛好滿版 1920x1080 的背景元素
+        const maxAllowedW = W_IN * 2.0;
+        const maxAllowedH = H_IN * 2.0;
+        const isFullPageBg = Math.abs(w - W_PX) < 50 && Math.abs(h - H_PX) < 50;
+        if (!isFullPageBg && (shapeOpts.w > maxAllowedW || shapeOpts.h > maxAllowedH)) {
             console.warn(`  [BOUNDARY GUARD] ${finalObjectName} 尺寸超出投影片 (${shapeOpts.w} x ${shapeOpts.h} IN)，已自動略過`);
             continue;
         }
@@ -1008,7 +1044,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 dashType: isDashed ? 'dash' : 'solid'
             };
         } else {
-            shapeOpts.line = { type: 'none' };
+            // V5.0 強制消除幽靈邊框 (Ghost Border fix)
+            shapeOpts.line = { type: 'none', width: 0 };
         }
 
         // 3.1 文字元素 (text)
@@ -1047,7 +1084,12 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     let offsetVal = st.offset;
                     if (isNaN(offsetVal) || offsetVal === undefined || offsetVal === null) offsetVal = 0;
                     const pos = Math.round(offsetVal * 100000);
-                    gradFillXml += `<a:gs pos="${pos}"><a:srgbClr val="${st.color}"/></a:gs>`;
+                    const finalOpacity = st.opacity !== undefined ? (st.opacity * (fillOpacity !== undefined ? fillOpacity : 1)) : (fillOpacity !== undefined ? fillOpacity : 1);
+                    let alphaXml = '';
+                    if (finalOpacity < 1) {
+                        alphaXml = `<a:alpha val="${Math.round(finalOpacity * 100000)}"/>`;
+                    }
+                    gradFillXml += `<a:gs pos="${pos}"><a:srgbClr val="${st.color}">${alphaXml}</a:srgbClr></a:gs>`;
                 });
                 gradFillXml += `</a:gsLst>`;
                 
@@ -1102,7 +1144,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             } else {
                 if (!custGeomXml) continue;
 
-                const placeholderName = `${finalObjectName}_PATH_${pathCount++}`;
+                const placeholderName = elem.isGradient ? `${finalObjectName}_GRAD_PATH_${pathCount++}` : `${finalObjectName}_PATH_${pathCount++}`;
                 shapeOpts.objectName = placeholderName;
 
                 slide.addShape(pres.ShapeType.rect, shapeOpts);

@@ -4,7 +4,7 @@
 
 AI 在偵測到簡報專案中存在範本後，應於以下時機自動讀取 DNA 檔案（絕對禁止修改）：
 - **情境 A/B 專案初始化後**：在執行 GATE 0 繪製 ASCII 線框草稿前。
-- **GATE 0.5 設計風格規劃前**：在撰寫 `design_style.md` 色彩與字型計畫前。
+- **GATE 0.5 設計風格規劃前**：在撰寫 `blueprints/design_system_and_brief.md` 色彩與字型計畫前。
 
 讀取方法：AI 直接使用 `view_file` 工具讀取以下兩份 JSON 檔案：
 - 座標資料：`{ProjectRoot}/scratch/template_dna/layout_db.json`

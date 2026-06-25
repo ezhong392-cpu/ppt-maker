@@ -38,10 +38,13 @@
 每一輪執行兩個軌道（可並行），結束後判斷是否達成停止條件。
 
 ```
-軌道 A：形狀 / 立體結構（精確檢索協定）
+軌道 A：形狀 / 立體結構（精確檢索協定與防重複機制）
   · Step 1 (檢索)：優先使用 `search_web` 搜尋目標網站的內容。
-      - 搜尋指令範例：`site:freesvg.org castle line art`
-      - 優點：省 Token、不被 WAF 擋、檢索速度快。
+      - **【強制多樣化關鍵字規則】**：搜尋關鍵字必須動態結合三大要素：`[具體物件/結構]` + `[投影片主題/風格]` + `[隨機視覺風格關鍵字]`。
+      - 搜尋指令範例 1（城堡）：`site:freesvg.org fantasy medieval castle flat vector`
+      - 搜尋指令範例 2（時間軸）：`site:freesvg.org green nature timeline infographic layout`
+      - **嚴禁**每次遇到相同物件都使用一模一樣的單調關鍵字（如只搜 `castle`），必須確保每次獲得新鮮的排版與形狀靈感。
+      - 優點：省 Token、不被 WAF 擋、檢索速度快、增加設計多樣性。
   · Step 2 (精確讀取)：從搜尋結果挑選 1-2 個最符合的 URL，再呼叫 `read_url_content` 抓取 SVG 源碼。
       - **嚴禁**：在未經 `search_web` 過濾的情況下直接讀取大型搜尋結果分頁。
   · Step 3 (學習)：分析路徑結構與幾何骨架。
@@ -68,7 +71,7 @@
   - 可見面：（三維才填）
   - Volumetric Color Plan：正面 HEX、側面 HEX、頂/底面 HEX
   - 標誌細節：文字描述（需包含材質、紋理描述）
-  - 參考來源：[見 svg_sources.md]
+  - 參考來源：[見 provenance.md]
   ```
 - 此文件作為 Stage 1 Constraint Bundle 的**必帶附件**，Stage 2 禁止在未讀取此文件的情況下開始繪製。
 
@@ -93,7 +96,7 @@
 0. **立體落地強制**：若 Constraint Bundle 含有 Drawing Plan，繪製每個形狀前必須對應其所屬面並套用計畫色彩。**禁止所有形狀使用單一色塊。**
 1. 座標重計算：在畫布（icon: 64x64, deco: 1600x900）上重新規劃。
 2. **PPT 相容渲染**：強制禁止任何 `<filter>`。
-3. **素材記錄**：將來源 URL 寫入 `scratch/content/svg_sources.md`。
+3. **素材記錄**：將來源 URL 寫入 `assets/provenance.md`。
 4: 呼叫 `write_to_file` 將 SVG 寫入 `outputs/assets/{資產ID}.svg`。
 
 ### Stage 2.5: 批量一致性審查（Batch Consistency Audit）🆕
@@ -165,12 +168,12 @@ Icon Engine 完成 SVG 後，manifest 元素類型（renderAs）必須使用 **p
 >
 > **SVGRepo 授權查核義務**：AI 於 SVGRepo 抓取內容後，應於頁面上確認該集合是否標示為 **CC0**。
 > 非 CC0 集合僅得學習其幾何與色彩邏輯（GREP 保護），嚴禁引用數據。
-> 所有參考來源與其授權狀態必須記錄於 `svg_sources.md`。
+> 所有參考來源與其授權狀態必須記錄於 `assets/provenance.md`。
 
 ### 9.2 禁帶規則 (The Hard Rules)
 - **禁止複製**：嚴禁直接複製參考來源的 `d` 屬性路徑數據或精確幾何數值 (`cx`, `cy`, `r`, `x`, `y`, `width`, `height`)。
 - **獨立重構**：所有數字必須由 AI 根據比例描述自行計算，產出物與原始檔數值必然不同。
-- **不需標注**：由於是獨立重構而非衍生，SVG 內不需標注授權，僅需在 `svg_sources.md` 留存追溯 URL。
+- **不需標注**：由於是獨立重構而非衍生，SVG 內不需標注授權，僅需在 `assets/provenance.md` 留存追溯 URL。
 
 ### 9.3 素材來源留存機制
-AI 必須在每次生成後自動維護 `{專案目錄}/scratch/content/svg_sources.md`，記錄參考來源的 URL、授權與使用方式。
+AI 必須在每次生成後自動維護 `{專案目錄}/assets/provenance.md`，記錄參考來源的 URL、授權與使用方式。

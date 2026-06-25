@@ -54,12 +54,12 @@ function parseSvgPath(dStr) {
             continue;
         }
 
-        if (upperCmd === 'M' || upperCmd === 'L' || upperCmd === 'T') {
+        if (upperCmd === 'M' || upperCmd === 'L') {
             if (i + 1 >= tokens.length) break;
             let x = tokens[i++].value;
             let y = tokens[i++].value;
             
-            if (currCmd === 'm' || currCmd === 'l' || currCmd === 't') {
+            if (currCmd === 'm' || currCmd === 'l') {
                 x += cx;
                 y += cy;
             }
@@ -75,6 +75,33 @@ function parseSvgPath(dStr) {
             lastControlX = cx;
             lastControlY = cy;
         } 
+        else if (upperCmd === 'T') {
+            if (i + 1 >= tokens.length) break;
+            let x = tokens[i++].value;
+            let y = tokens[i++].value;
+            
+            if (currCmd === 't') {
+                x += cx;
+                y += cy;
+            }
+            
+            // Calculate reflected control point
+            let x1 = cx;
+            let y1 = cy;
+            if (commands.length > 0) {
+                const prev = commands[commands.length - 1];
+                if (prev.code === 'Q') {
+                    x1 = cx * 2 - lastControlX;
+                    y1 = cy * 2 - lastControlY;
+                }
+            }
+            
+            commands.push({ code: 'Q', x1, y1, x, y });
+            lastControlX = x1;
+            lastControlY = y1;
+            cx = x;
+            cy = y;
+        }
         else if (upperCmd === 'H') {
             if (i >= tokens.length) break;
             let x = tokens[i++].value;
@@ -421,23 +448,29 @@ async function postProcessPptx(pptxPath, replacements) {
                 const spRegex = new RegExp(`(<p:sp>(?:(?!</?p:sp>)[\\s\\S])*?name="${escapedName}"(?:(?!</?p:sp>)[\\s\\S])*?</p:sp>)`, 'g');
                 
                 xmlContent = xmlContent.replace(spRegex, (fullSpXml) => {
-                    let updatedSpXml = fullSpXml;
-                    if (placeholderName.startsWith('TEXT_GRAD_')) {
-                        const solidFillRegex = /<a:solidFill[\s\S]*?<\/a:solidFill>|<a:solidFill[^>]*?\/>/g;
-                        if (solidFillRegex.test(updatedSpXml)) {
-                            slideModified = true;
-                            replacedCount++;
-                            updatedSpXml = updatedSpXml.replace(solidFillRegex, custGeomXml);
-                        }
-                    } else {
-                        const prstGeomRegex = /<a:prstGeom[\s\S]*?<\/a:prstGeom>|<a:prstGeom[^>]*?\/>/g;
-                        if (prstGeomRegex.test(updatedSpXml)) {
-                            slideModified = true;
-                            replacedCount++;
-                            updatedSpXml = updatedSpXml.replace(prstGeomRegex, custGeomXml);
-                        }
-                    }
-                    return updatedSpXml;
+                      let updatedSpXml = fullSpXml;
+                      if (placeholderName.startsWith('TEXT_GRAD_')) {
+                          const solidFillRegex = /<a:solidFill[\s\S]*?<\/a:solidFill>|<a:solidFill[^>]*?\/>/g;
+                          if (solidFillRegex.test(updatedSpXml)) {
+                              slideModified = true;
+                              replacedCount++;
+                              updatedSpXml = updatedSpXml.replace(solidFillRegex, custGeomXml);
+                          }
+                      } else {
+                          const prstGeomRegex = /<a:prstGeom[\s\S]*?<\/a:prstGeom>|<a:prstGeom[^>]*?\/>/g;
+                          if (prstGeomRegex.test(updatedSpXml)) {
+                              slideModified = true;
+                              replacedCount++;
+                              let newGeom = custGeomXml;
+                              if (placeholderName.includes('_GRAD_PATH_')) {
+                                  // remove solidFill and noFill so the appended gradFill can take over
+                                  updatedSpXml = updatedSpXml.replace(/<a:solidFill[\s\S]*?<\/a:solidFill>|<a:solidFill[^>]*?\/>/g, '');
+                                  updatedSpXml = updatedSpXml.replace(/<a:noFill[\s\S]*?<\/a:noFill>|<a:noFill[^>]*?\/>/g, '');
+                              }
+                              updatedSpXml = updatedSpXml.replace(prstGeomRegex, newGeom);
+                          }
+                      }
+                      return updatedSpXml;
                 });
             }
         }
