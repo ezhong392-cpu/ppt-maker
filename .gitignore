@@ -4,6 +4,8 @@ node_modules/
 # 暫不追蹤備份檔案
 *.bak
 *.tmp
+ARCHITECTURE.md
+architecture_flow.svg
 
 # 排除執行期產出與暫存目錄，僅保留空資料夾結構
 outputs/*
