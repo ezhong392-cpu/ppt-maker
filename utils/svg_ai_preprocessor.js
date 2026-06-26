@@ -21,7 +21,7 @@ async function preprocessSVG(originalPath, projectPath) {
     }
 
     const baseName = path.basename(originalPath, path.extname(originalPath));
-    const workingCopiesDir = path.join(projectPath, 'outputs', 'assets', 'working_copies');
+    const workingCopiesDir = path.join(projectPath, 'outputs', 'temp', 'working_copies');
     if (!fs.existsSync(workingCopiesDir)) {
         fs.mkdirSync(workingCopiesDir, { recursive: true });
     }
