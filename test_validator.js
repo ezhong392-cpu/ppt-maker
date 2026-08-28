@@ -12,7 +12,7 @@ const {
     checkEmuRange,
     findOrphanPrstGeom,
     findEmptyCustGeom
-} = require('./utils/xml_validator');
+} = require('./utils/pptx/xml_validator');
 
 // 測試 XML 內容
 const badXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

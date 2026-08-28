@@ -20,34 +20,52 @@ class NativeComConverter {
             throw new Error('[NativeComConverter] 沒有可供轉換的 SVG 檔案。');
         }
 
-        const validSvgPaths = svgPaths.filter(p => fs.existsSync(p));
+        const validSvgPaths = svgPaths
+            .map(p => path.resolve(p))
+            .filter(p => fs.existsSync(p));
+
         if (validSvgPaths.length === 0) {
             throw new Error('[NativeComConverter] 找不到任何有效的 SVG 檔案。');
         }
 
-        // 確保輸出目錄存在
-        const outDir = path.dirname(outputPptx);
-        if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
-        if (auditDir && !fs.existsSync(auditDir)) fs.mkdirSync(auditDir, { recursive: true });
+        const resolvedOutputPptx = path.resolve(outputPptx);
+        const resolvedAuditDir = auditDir ? path.resolve(auditDir) : '';
 
-        const svgListJson = JSON.stringify(validSvgPaths.map(p => p.replace(/\\/g, '/')));
-        const cleanOutPptx = outputPptx.replace(/\\/g, '/');
-        const cleanAuditDir = auditDir ? auditDir.replace(/\\/g, '/') : '';
+        // 確保輸出目錄存在
+        const outDir = path.dirname(resolvedOutputPptx);
+        if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+        if (resolvedAuditDir && !fs.existsSync(resolvedAuditDir)) fs.mkdirSync(resolvedAuditDir, { recursive: true });
+
+        // 使用原生 Windows 路徑序列化，配合 Base64 傳遞，徹底解決中文與特殊字元路徑問題
+        const configData = {
+            svgList: validSvgPaths,
+            outPptx: resolvedOutputPptx,
+            auditDir: resolvedAuditDir
+        };
+        const configJson = JSON.stringify(configData);
+        const base64Config = Buffer.from(configJson, 'utf8').toString('base64');
 
         // 生成高強健性的 PowerShell 自動化腳本
         const psScript = `
 $ErrorActionPreference = "Stop"
-$svgList = ConvertFrom-Json '${svgListJson}'
-$outPptx = '${cleanOutPptx}'
-$auditDir = '${cleanAuditDir}'
+$rawBytes = [System.Convert]::FromBase64String('${base64Config}')
+$jsonStr = [System.Text.Encoding]::UTF8.GetString($rawBytes)
+$config = ConvertFrom-Json $jsonStr
+
+$svgList = $config.svgList
+$outPptx = $config.outPptx
+$auditDir = $config.auditDir
 
 $ppt = New-Object -ComObject PowerPoint.Application
 $msoFalse = 0
 $msoTrue = -1
 
+# ppSaveAsOpenXMLPresentation = 24
+$ppSaveAsOpenXMLPresentation = 24
+
 try {
     $pres = $ppt.Presentations.Add($msoFalse)
-    $pres.PageSetup.SlideSize = 7 # 16:9 寬螢幕
+    $pres.PageSetup.SlideSize = 7 # 16:9 寬螢幕 (ppSlideSizeOnScreen16x9)
     $slideW = $pres.PageSetup.SlideWidth
     $slideH = $pres.PageSetup.SlideHeight
 
@@ -59,11 +77,11 @@ try {
         # 插入全幅向量 SVG
         $shape = $slide.Shapes.AddPicture($svgPath, $msoFalse, $msoTrue, 0, 0, $slideW, $slideH)
         
-        # 執行 Ungroup (等同 PowerPoint 介面的「轉換成圖形」)
+        # 執行 Ungroup (將 SVG 向量轉為原生 PowerPoint 圖形)
         try {
             $shapeRange = $shape.Ungroup()
             
-            # 微調文字框排版屬性，消除邊距
+            # 微調文字框排版屬性，消除多餘邊距與自動換行干擾
             for ($s = 1; $s -le $shapeRange.Count; $s++) {
                 $sub = $shapeRange.Item($s)
                 if ($sub.HasTextFrame -eq -1) {
@@ -76,10 +94,10 @@ try {
                 }
             }
         } catch {
-            Write-Warning "投影片 $slideIdx Ungroup 略過或失敗: $_"
+            Write-Warning "投影片 $slideIdx Ungroup 略過或已為基本物件: $_"
         }
 
-        # 匯出審查 PNG
+        # 匯出審查截圖 PNG
         if ($auditDir -ne "") {
             $pngPath = Join-Path $auditDir ("slide_" + $slideIdx + ".png")
             if (Test-Path $pngPath) { Remove-Item $pngPath -Force }
@@ -88,7 +106,8 @@ try {
     }
 
     if (Test-Path $outPptx) { Remove-Item $outPptx -Force }
-    $pres.SaveAs($outPptx)
+    # 顯式指定 SaveAs 格式常數 24 (OpenXML Presentation)
+    $pres.SaveAs($outPptx, $ppSaveAsOpenXMLPresentation)
     $pres.Close()
     Write-Output "CONVERT_SUCCESS"
 } catch {
@@ -108,15 +127,15 @@ try {
             throw new Error(`[NativeComConverter] 轉換失敗，PowerShell 輸出:\n${result}`);
         }
 
-        console.log(`✅ [NativeComConverter] 原生向量轉譯完成: ${outputPptx}`);
+        console.log(`✅ [NativeComConverter] 原生向量轉譯完成: ${resolvedOutputPptx}`);
 
-        const screenshots = auditDir && fs.existsSync(auditDir)
-            ? fs.readdirSync(auditDir).filter(f => f.endsWith('.png')).map(f => path.join(auditDir, f))
+        const screenshots = resolvedAuditDir && fs.existsSync(resolvedAuditDir)
+            ? fs.readdirSync(resolvedAuditDir).filter(f => f.endsWith('.png')).map(f => path.join(resolvedAuditDir, f))
             : [];
 
         return {
             success: true,
-            outputPptx,
+            outputPptx: resolvedOutputPptx,
             screenshots
         };
     }

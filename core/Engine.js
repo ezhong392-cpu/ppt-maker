@@ -21,9 +21,10 @@ class Engine {
         this.tempDir = '';
     }
     /**
-     * [V5.1 SSOT 模式] 直接依據最新 preview_slides 設計稿進行 100% 原生無損編譯
+     * [V5.2 SSOT 策略編譯] 依據最新 preview_slides 設計稿進行安全驗證與原生轉譯
+     * 支援主力策略 (NativeComConverter) 與備援策略 (OOXML Fallback)
      */
-    async compileProject(projectPath, outputFileName = 'presentation.pptx') {
+    async compileProject(projectPath, outputFileName = 'presentation.pptx', options = {}) {
         await this.init(projectPath);
         
         let slideSvgs = [];
@@ -43,9 +44,26 @@ class Engine {
         const auditsDir = path.join(this.outputPath, 'audits');
 
         if (slideSvgs.length > 0) {
-            console.log(`🎨 [SSOT Mode] 偵測到 ${slideSvgs.length} 頁最新 SVG 設計稿，啟用 PowerPoint 官方向量直通轉換...`);
-            const result = NativeComConverter.convert(slideSvgs, outPptx, auditsDir);
-            return result.outputPptx;
+            console.log(`🔍 [SSOT Mode] 正在對 ${slideSvgs.length} 頁 SVG 進行安全子集嚴格校驗 (docs/SVG_SAFE_SUBSET.md)...`);
+            for (const svgFile of slideSvgs) {
+                const content = fs.readFileSync(svgFile, 'utf8');
+                SvgAiPreprocessor.validateSVG(content, svgFile);
+            }
+            console.log(`✅ [SSOT Mode] 所有 SVG 設計稿通過安全子集檢驗！`);
+
+            console.log(`🎨 [OOXML Engine] 正在逐元素解析 SVG 幾何與文字節點，編譯為 100% 可編輯 PPTX 原生物件...`);
+            const compiledPptx = await this._compileWithOoxml(slideSvgs, outPptx);
+
+            // 自動產出真實渲染截圖供品質比對
+            if (process.platform === 'win32') {
+                try {
+                    await this._screenshotPptxWithPowerPoint(compiledPptx, auditsDir);
+                } catch (shotErr) {
+                    console.warn(`⚠️ 審查截圖產出略過: ${shotErr.message}`);
+                }
+            }
+
+            return compiledPptx;
         }
 
         // 若無 preview_slides，退回讀取 manifest 模式
@@ -56,6 +74,87 @@ class Engine {
         }
 
         throw new Error(`找不到可編譯的 SVG 設計稿 (請確認 ${this.previewSlidesDir} 是否存在 slide_n.svg)。`);
+    }
+
+    /**
+     * 主力轉譯策略：純 JS / OOXML 向量與文字解構編譯
+     * 讀取 SVG 內每一個標籤節點，在 PPTX 對應座標建立可編輯的 OOXML 原生物件
+     */
+    async _compileWithOoxml(slideSvgs, outPptx) {
+        const pres = new PptxGenJS();
+        pres.defineLayout({ name: 'WIDE_16_9', width: 13.33, height: 7.5 });
+        pres.layout = 'WIDE_16_9';
+
+        const replacements = {};
+        let pathCount = 0;
+
+        for (let i = 0; i < slideSvgs.length; i++) {
+            const svgPath = slideSvgs[i];
+            const slide = pres.addSlide();
+            slide.background = { color: 'FFFFFF' };
+
+            const layout = { x_px: 0, y_px: 0, w_px: 1920, h_px: 1080 };
+            const slideLayout = { W_IN: 13.33, H_IN: 7.5, W_PX: 1920, H_PX: 1080 };
+
+            console.log(`  📄 正在解構第 ${i + 1} 頁 SVG 幾何圖元與文字節點...`);
+            const res = await SvgPptxEngine.convertSvgToSlide(
+                slide,
+                pres,
+                svgPath,
+                layout,
+                slideLayout,
+                null,
+                `SLIDE_${i + 1}`,
+                pathCount
+            );
+
+            Object.assign(replacements, res.replacements);
+            pathCount = res.nextPathCount;
+            console.log(`  ✅ 第 ${i + 1} 頁已解構完成，共生成 ${res.shapeCount || Object.keys(res.replacements || {}).length} 個 PPT 原生物件！`);
+        }
+
+        console.log(`💾 正在寫入 PPTX 檔案: ${outPptx}`);
+        await pres.writeFile({ fileName: outPptx });
+        
+        // 執行 OOXML DrawingML 幾何替換注入 (custGeom / gradFill)
+        if (Object.keys(replacements).length > 0) {
+            console.log(`💉 正在執行 OpenXML DrawingML 向量幾何注入...`);
+            await postProcessPptx(outPptx, replacements);
+        }
+
+        console.log(`🎉 [OOXML Engine] 原生可編輯 PPTX 編譯完成: ${outPptx}`);
+        return outPptx;
+    }
+
+    /**
+     * 使用 PowerPoint COM 自動化匯出真實投影片 PNG 供品質審查
+     */
+    async _screenshotPptxWithPowerPoint(pptxPath, auditsDir) {
+        if (!fs.existsSync(auditsDir)) fs.mkdirSync(auditsDir, { recursive: true });
+        const resolvedPptx = path.resolve(pptxPath);
+        const resolvedAudits = path.resolve(auditsDir);
+
+        const psScript = `
+$ErrorActionPreference = "Stop"
+$ppt = New-Object -ComObject PowerPoint.Application
+$msoFalse = 0
+try {
+    $pres = $ppt.Presentations.Open('${resolvedPptx.replace(/\\/g, '\\\\')}', -1, $msoFalse, $msoFalse)
+    for ($i = 1; $i -le $pres.Slides.Count; $i++) {
+        $pngPath = Join-Path '${resolvedAudits.replace(/\\/g, '\\\\')}' ("slide_" + $i + ".png")
+        if (Test-Path $pngPath) { Remove-Item $pngPath -Force }
+        $pres.Slides.Item($i).Export($pngPath, "PNG", 1920, 1080)
+    }
+    $pres.Close()
+} finally {
+    $ppt.Quit()
+    [System.GC]::Collect()
+}
+`;
+        const { execSync } = require('child_process');
+        const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+        execSync(`powershell -NoProfile -EncodedCommand ${encoded}`, { stdio: 'ignore' });
+        console.log(`📸 [Audit] 已產出真實渲染截圖至: ${resolvedAudits}`);
     }
 
     async init(projectPath) {

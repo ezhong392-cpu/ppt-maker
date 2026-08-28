@@ -415,6 +415,22 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                    `Q ${x} ${y} ${x + rx} ${y} Z`;
         }
 
+        function pointsToPath(pointsStr, isClosed = true) {
+            if (!pointsStr) return '';
+            const numbers = pointsStr.trim().split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
+            if (numbers.length < 4) return ''; // 至少需要 2 個點 (4 個座標數值)
+            let pathD = `M ${numbers[0]} ${numbers[1]}`;
+            for (let i = 2; i < numbers.length; i += 2) {
+                if (i + 1 < numbers.length) {
+                    pathD += ` L ${numbers[i]} ${numbers[i + 1]}`;
+                }
+            }
+            if (isClosed) {
+                pathD += ' Z';
+            }
+            return pathD;
+        }
+
         function resolveColor(computedVal, attrVal) {
             let colorStr = computedVal || attrVal || '';
             if (colorStr.trim().startsWith('var(')) {
@@ -661,6 +677,14 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     const rx = node.getAttribute('rx') ? parseFloat(node.getAttribute('rx')) : 0;
                     const ry = node.getAttribute('ry') ? parseFloat(node.getAttribute('ry')) : 0;
                     d = rectToPath(x, y, w, h, rx, ry);
+                    isPathType = true;
+                } else if (tagName === 'polygon') {
+                    const pts = node.getAttribute('points') || '';
+                    d = pointsToPath(pts, true);
+                    isPathType = true;
+                } else if (tagName === 'polyline') {
+                    const pts = node.getAttribute('points') || '';
+                    d = pointsToPath(pts, false);
                     isPathType = true;
                 } else if (tagName === 'image') {
                     const href = node.getAttribute('href') || node.getAttribute('xlink:href') || '';
@@ -909,8 +933,9 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         `</a:custGeom>`;
                 }
 
+                let gradFillXml = '';
                 if (isGradient && gradientInfo) {
-                    let gradFillXml = `<a:gradFill rotWithShape="1"><a:gsLst>`;
+                    gradFillXml = `<a:gradFill rotWithShape="1"><a:gsLst>`;
                     gradientInfo.stops.forEach(st => {
                         let offsetVal = st.offset;
                         if (isNaN(offsetVal) || offsetVal === undefined || offsetVal === null) offsetVal = 0;
@@ -929,7 +954,6 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     const angVal = Math.round(angleVal * 60000);
                     
                     gradFillXml += `<a:lin ang="${angVal}" scaled="1"/></a:gradFill>`;
-                    custGeomXml += gradFillXml;
                 }
 
                 results.push({
@@ -943,6 +967,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     isDashed,
                     isGradient, gradientInfo,
                     custGeomXml,
+                    gradFillXml,
                     isCirclePreset,
                     groupId
                 });
@@ -1148,7 +1173,10 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 shapeOpts.objectName = placeholderName;
 
                 slide.addShape(pres.ShapeType.rect, shapeOpts);
-                replacements[placeholderName] = custGeomXml;
+                replacements[placeholderName] = {
+                    custGeomXml: elem.custGeomXml,
+                    gradFillXml: elem.gradFillXml || ''
+                };
                 shapeCount++;
             }
         }

@@ -442,11 +442,14 @@ async function postProcessPptx(pptxPath, replacements) {
         let slideModified = false;
         
         // 1. 替換自訂幾何與文字漸層
-        for (const [placeholderName, custGeomXml] of Object.entries(replacements)) {
+        for (const [placeholderName, replacementData] of Object.entries(replacements)) {
             if (xmlContent.includes(placeholderName)) {
                 const escapedName = placeholderName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
                 const spRegex = new RegExp(`(<p:sp>(?:(?!</?p:sp>)[\\s\\S])*?name="${escapedName}"(?:(?!</?p:sp>)[\\s\\S])*?</p:sp>)`, 'g');
                 
+                const custGeomXml = typeof replacementData === 'object' && replacementData ? replacementData.custGeomXml : replacementData;
+                const gradFillXml = typeof replacementData === 'object' && replacementData ? (replacementData.gradFillXml || '') : '';
+
                 xmlContent = xmlContent.replace(spRegex, (fullSpXml) => {
                       let updatedSpXml = fullSpXml;
                       if (placeholderName.startsWith('TEXT_GRAD_')) {
@@ -461,13 +464,20 @@ async function postProcessPptx(pptxPath, replacements) {
                           if (prstGeomRegex.test(updatedSpXml)) {
                               slideModified = true;
                               replacedCount++;
-                              let newGeom = custGeomXml;
-                              if (placeholderName.includes('_GRAD_PATH_')) {
-                                  // remove solidFill and noFill so the appended gradFill can take over
-                                  updatedSpXml = updatedSpXml.replace(/<a:solidFill[\s\S]*?<\/a:solidFill>|<a:solidFill[^>]*?\/>/g, '');
-                                  updatedSpXml = updatedSpXml.replace(/<a:noFill[\s\S]*?<\/a:noFill>|<a:noFill[^>]*?\/>/g, '');
+                              
+                              // 1. 替換幾何形狀
+                              updatedSpXml = updatedSpXml.replace(prstGeomRegex, custGeomXml);
+
+                              // 2. 若有漸層填色，嚴格依照 XSD 順序替換填色標籤（幾何之後、線條之前）
+                              if (gradFillXml) {
+                                  const fillRegex = /<a:(?:solidFill|noFill)[\s\S]*?<\/a:(?:solidFill|noFill)>|<a:(?:solidFill|noFill)[^>]*?\/>/g;
+                                  if (fillRegex.test(updatedSpXml)) {
+                                      updatedSpXml = updatedSpXml.replace(fillRegex, gradFillXml);
+                                  } else {
+                                      // 若無既存 fill，插入在 custGeom 之後
+                                      updatedSpXml = updatedSpXml.replace('</a:custGeom>', `</a:custGeom>${gradFillXml}`);
+                                  }
                               }
-                              updatedSpXml = updatedSpXml.replace(prstGeomRegex, newGeom);
                           }
                       }
                       return updatedSpXml;
