@@ -4,9 +4,9 @@
 所有資料夾與檔案路徑必須嚴格遵守以下定義，引擎 (`engine.js`) 僅認可此處定義之路徑。
 
 > **ℹ️ 核心技能指南參考**
-> - 流程控制請參閱 `COMMANDER.md`
-> - 語法限制請參閱 `SVG_SAFE_SUBSET.md`
-> - **設計品質限制與排版邏輯請參閱 `DESIGN_MASTER_GUIDE.md`**
+> - 流程控制請參閱 `docs/COMMANDER.md`
+> - 語法限制請參閱 `docs/SVG_SAFE_SUBSET.md`
+> - **設計品質限制與排版邏輯請參閱 `docs/DESIGN_MASTER_GUIDE.md`**
 
 ```text
 {ProjectRoot}/                              ← 簡報專案根目錄
@@ -47,7 +47,7 @@
 
 1. **`assets/` (資產庫)**
    - AI 在 **階段三 (Asset Generation)** 負責建立與寫入。
-   - 所有的設計都必須是 `.svg` 格式，並且嚴格遵守 `SVG_SAFE_SUBSET.md` 規範。
+   - 所有的設計都必須是 `.svg` 格式，並且嚴格遵守 `docs/SVG_SAFE_SUBSET.md` 規範。
    - `engine.js` 在編譯時，僅從此處讀取設計稿進行轉譯。
 
 2. **`scratch/` (草稿區)**

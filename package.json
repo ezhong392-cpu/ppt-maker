@@ -1,12 +1,10 @@
 {
   "name": "ppt-maker",
-  "version": "9.3.0",
-  "description": "Constraint-Driven Sandbox & Selective Rasterization Architecture",
+  "version": "9.4.0",
+  "description": "SVG-First Design + OOXML Native Compilation Architecture",
   "main": "engine.js",
   "dependencies": {
-    "dom-to-image-more": "^3.1.6",
     "jszip": "^3.10.1",
-    "playwright": "^1.42.1",
     "pptxgenjs": "^4.0.1",
     "sharp": "^0.34.5",
     "xml2js": "^0.6.2"

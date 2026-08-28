@@ -16,24 +16,24 @@ description: 簡報生成引擎，將 SVG 設計稿無損轉換為原生 PPTX
 
 ## 🚦 必須遵守的指揮官與指南
 
-1. **`COMMANDER.md`**：你 **必須** 閱讀並遵守。那裡定義了你與使用者互動的「四階段流程」以及必須遵守的「暫停點 (Milestones)」。
-2. **`DESIGN_MASTER_GUIDE.md`**：你 **必須** 閱讀並遵守。那裡定義了資深簡報設計師的底層邏輯（版面系統、呼吸空間、色彩與字體限制），是你在繪圖時不可違背的「設計法典」。
+1. **`docs/COMMANDER.md`**：你 **必須** 閱讀並遵守。那裡定義了你與使用者互動的「四階段流程」以及必須遵守的「暫停點 (Milestones)」。
+2. **`docs/DESIGN_MASTER_GUIDE.md`**：你 **必須** 閱讀並遵守。那裡定義了資深簡報設計師的底層邏輯（版面系統、呼吸空間、色彩與字體限制），是你在繪圖時不可違背的「設計法典」。
 3. **`icon-engine/ICON_ENGINE.md`**：只要牽涉到「圖示 (Icon) 設計與生成」，你 **必須** 切換並嚴格遵守該模組定義的所有 Stage，包含事前產出 Roster 宣告表與設計計畫。
 
 ## 🎨 渲染與編譯路徑
 
 本系統不再採用舊版的截圖或沙盒混合模式。整個系統只有單一、純淨的工作流：
 
-**【設計層】SVG 繪製**
-- AI 根據使用者需求，在 `assets/preview_slides/` 目錄下生成逐頁的 SVG 設計稿。
-- SVG 內的每個元素都必須符合 `SVG_SAFE_SUBSET.md` 中定義的白名單。
+**【設計層】SVG 繪製與迭代 (Single Source of Truth, SSOT)**
+- AI 根據使用者需求，在 `assets/preview_slides/slide_{n}.svg` 目錄下生成與即時修改逐頁的 SVG 設計稿。
+- 每次使用者提出修改，直接更新對應的 `slide_{n}.svg`，確保設計稿永遠代表最新確認狀態。
 
-**【編譯層】引擎解析 (engine.js)**
+**【編譯層】原生向量直通編譯 (engine.js + NativeComConverter)**
 - 當使用者確認 SVG 設計稿後，AI 呼叫 `node engine.js --compile {ProjectRoot}`。
-- `engine.js` 讀取 `render_manifest.json` 與 SVG 檔案，透過底層模組 (`svg_to_pptx_engine.js`) 進行轉換：
-  - `<text>` $\rightarrow$ PPT `<p:sp>` 文字框 (保留字型大小、顏色、對齊)。
-  - `<rect>, <circle>, <path>` $\rightarrow$ PPT `<a:custGeom>` 原生形狀 (保留實色填充、基本線性漸層、無邊框)。
-  - `<image>` $\rightarrow$ PPT `<p:pic>` 嵌入圖片。
+- `engine.js` 以最新確認的 `slide_{n}.svg` 為唯一基準，調用 PowerPoint 官方向量核心 (`NativeComConverter`) 進行 100% 幾何與色彩保真轉換：
+  - 100% 保留 SVG 內所有多層嵌套群組、複合圖示 (Icon)、文字框、色塊與漸層。
+  - 自動微調文字框邊距 (Margin 設為 0) 與對齊，杜絕字體跑版。
+  - 自動匯出真實渲染截圖至 `outputs/audits/` 供品質查核。
 
 ## 🚫 絕對禁令
 

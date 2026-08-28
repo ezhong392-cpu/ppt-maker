@@ -41,7 +41,7 @@
 ---
 
 ### 📌 階段三：視覺資產拆解與 SVG 元件庫生成（Asset Generation Phase）
-**目標：由小到大，先造零件，再組裝畫面。所有繪製必須遵守 `SVG_SAFE_SUBSET.md` 規範！**
+**目標：由小到大，先造零件，再組裝畫面。所有繪製必須嚴格遵守 `docs/SVG_SAFE_SUBSET.md` 規範，確保 SVG 可被編譯器無損解析。**
 
 **Step 1：語意單元零件生成（Semantic Unit Asset Generation）**
 依據每頁需求，生成所有會用到的 Icon、裝飾線條、幾何圖形、背景零件等 SVG 程式碼。
@@ -78,22 +78,21 @@
 - SVG 內：`<!-- Source: [URL/Description] -->`
 - 彙整路徑：`{ProjectRoot}/assets/provenance.md`
 
-**Step 4：預先檢驗與自我修正 (Pre-flight Validation) ⚠️ 關鍵步驟**
-在把畫面展示給使用者之前，你必須先將目前的 SVG 註冊進 `render_manifest.json`，並執行預先檢驗：
+**Step 4：預先檢驗與自我修正 (Pre-flight Validation)**
+在把畫面展示給使用者之前，你可以執行預先檢驗：
 ```bash
 node engine.js --validate {ProjectRoot}
 ```
-如果檢驗拋出錯誤 (例如不支援的 `<filter>`)，你必須自己吸收錯誤訊息，**重新修改 SVG 畫法並再次檢驗**，直到終端機顯示「✅ [Validate] 檢驗通過！」為止。
+終端機顯示「✅ [Validate] 檢驗通過！」後即可生成預覽圖展示。
 
 > 🛑 **【暫停點 Milestone 2】**：
-> 只有在通過 `--validate` 檢驗後，你才可以將 SVG 轉成一張 PNG 圖片預覽，展示給使用者看。
-> 展示後，你**必須立刻停止呼叫任何工具以結束你的回合 (Stop calling tools to end your turn)**。
-> 你必須完全靜止，與使用者進行多輪溝通與細節微調（換色、改位置、調大小），等待使用者回覆並反覆修改 SVG 並檢驗。直到使用者明確表達「確認這就是我要的畫面」後，才能在下一個回合繼續動作。
+> 展示預覽後，你**必須立刻停止呼叫任何工具以結束你的回合 (Stop calling tools to end your turn)**。
+> 你必須完全靜止，與使用者進行多輪溝通與細節微調（換色、改位置、改文案、換圖示）。**所有的修改直接更新至 `assets/preview_slides/slide_{n}.svg`（此為單一真實來源 SSOT）**。直到使用者明確表達「確認這就是我要的畫面」後，才能進入最終編譯。
 
 ---
 
 ### 📌 階段四：純粹打包與最終輸出（Final OOXML Compilation Phase）
-**目標：啟動轉譯核心，將已確認的設計無痛編譯為 OOXML（.pptx）原生簡報格式。**
+**目標：啟動官方向量轉譯核心，將最新確認的設計無痛編譯為原生 PPTX 簡報。**
 
 一旦使用者在 Milestone 2 點頭確認，你必須執行以下步驟：
 
@@ -101,18 +100,16 @@ node engine.js --validate {ProjectRoot}
    ```bash
    node engine.js --compile {ProjectRoot}
    ```
-2. 引擎會在 `{ProjectRoot}/outputs/audits/` 產生 PPTX 真實渲染截圖。
-3. **【品質查核 (Quality Audit)】：AI 必須使用工具打開並檢視這些截圖，確認 PPTX 的真實渲染狀態是否與 `assets/preview_slides/slide_{n}.svg` 的預期畫面完全一致（特別檢查字體大小與對齊）。** 若有嚴重跑版，必須提出回報並修復。
-4. 成功且品質無誤後，提交 `{ProjectRoot}/outputs/presentation.pptx` 給使用者，任務完成！
+   引擎會直接讀取 `assets/preview_slides/` 下最新確認的 `slide_{n}.svg`，調用 PowerPoint 官方向量引擎執行 100% 無損轉換，並在 `{ProjectRoot}/outputs/audits/` 自動產出真實渲染截圖。
+2. **【品質查核 (Quality Audit)】**：AI 檢視產出的審查截圖，確認 PPTX 的渲染狀態與設計稿完全一致。
+3. 成功且品質無誤後，提交 `{ProjectRoot}/outputs/presentation.pptx` 給使用者，任務完成！
 
 ---
 
 ## ⚠️ 引擎控制命令
 
-引擎已被精簡為單一的入口點。
-
-- **啟動編譯與轉譯**：
+- **啟動原生向量編譯**：
   ```bash
   node engine.js --compile {ProjectRoot}
   ```
-  這會讀取 `render_manifest.json` 和 `assets/preview_slides/` 中的 SVG，建立 PPTX，並在 `scratch/audit/compile_report.md` 寫入轉譯報告。
+  這會直接讀取 `assets/preview_slides/` 下所有最新確認的 SVG，建立原生 PPTX 簡報，並在 `outputs/audits/` 產出對應的每頁真實截圖。

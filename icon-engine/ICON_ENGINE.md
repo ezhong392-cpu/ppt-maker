@@ -97,7 +97,7 @@
 1. 座標重計算：在畫布（icon: 64x64, deco: 1600x900）上重新規劃。
 2. **PPT 相容渲染**：強制禁止任何 `<filter>`。
 3. **素材記錄**：將來源 URL 寫入 `assets/provenance.md`。
-4: 呼叫 `write_to_file` 將 SVG 寫入 `outputs/assets/{資產ID}.svg`。
+4: 呼叫 `write_to_file` 將 SVG 寫入 `assets/elements/slide_{n}/{資產ID}.svg`（遵照 `docs/PROJECT_STRUCTURE.md` 規範，嚴禁使用舊路徑 `outputs/assets/`）。
 
 ### Stage 2.5: 批量一致性審查（Batch Consistency Audit）🆕
 

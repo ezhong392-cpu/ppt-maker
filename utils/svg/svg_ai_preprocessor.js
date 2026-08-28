@@ -27,61 +27,19 @@ async function preprocessSVG(originalPath, projectPath) {
     }
     const workPath = path.join(workingCopiesDir, `${baseName}_work.svg`);
 
-    console.log(`🔍 [Preprocessor] 正在處理 SVG 並建立工作副本: ${path.basename(originalPath)}`);
+    console.log(`🔍 [Preprocessor] 正在讀取原始設計稿 SVG (100% 保真無改寫): ${path.basename(originalPath)}`);
     let svgContent = fs.readFileSync(originalPath, 'utf8');
-    
-    // 檢查是否有不相容的特徵
-    const hasPattern = svgContent.includes('<pattern') || svgContent.includes('fill="url(#');
-    const hasStrokeDashArray = svgContent.includes('stroke-dasharray');
-    const hasStrokeUrl = svgContent.includes('stroke="url(#');
-    
-    // V4.0 新增不相容特徵：全域 opacity, stop-opacity 漸層透明度, 多色 tspan, transform 變換
-    const hasOpacity = /opacity\s*=\s*['"]0\.\d+['"]/.test(svgContent);
-    const hasStopOpacity = /stop-opacity\s*=\s*['"]0\.\d+['"]/.test(svgContent);
-    const hasTspan = svgContent.includes('<tspan');
-    const hasTransform = svgContent.includes('transform=');
-    const hasImageClipPath = svgContent.includes('<image') && (svgContent.includes('clip-path') || svgContent.includes('<clipPath'));
 
-    if (hasImageClipPath) {
-        console.warn(`  [Preprocessor] ⚠️ 偵測到 <image> 與 clip-path/clipPath 組合，此圖案將在轉換引擎中進行高保真 Playwright 截圖裁切處理。`);
-    }
-
-    if (!hasPattern && !hasStrokeDashArray && !hasStrokeUrl && !hasOpacity && !hasStopOpacity && !hasTspan && !hasTransform && !hasImageClipPath) {
-        console.log(`  [Preprocessor] ✅ 未偵測到不相容元素，直接複製原檔至工作副本。`);
-        fs.writeFileSync(workPath, svgContent, 'utf8');
-        return workPath;
-    }
-
-    console.log(`  [Preprocessor] ⚠️ 偵測到潛在不相容元素，啟動轉譯...`);
-    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-    let processedContent = '';
-
-    if (apiKey) {
-        try {
-            console.log(`  [Preprocessor] 🤖 偵測到 API 金鑰，使用 Gemini AI 進行語意化轉譯...`);
-            processedContent = await callGeminiToTranslate(svgContent, apiKey);
-        } catch (err) {
-            console.warn(`  [Preprocessor] ⚠️ Gemini API 呼叫失敗，將切換至規則引擎進行轉換。原因: ${err.message}`);
-            processedContent = runRulesBasedFallback(svgContent);
-        }
-    } else {
-        console.log(`  [Preprocessor] ⚙️ 未偵測到 API 金鑰，啟用靜態規則引擎進行高保真降級...`);
-        processedContent = runRulesBasedFallback(svgContent);
-    }
-
-    // 偵測並補注 width/height
-    if (!processedContent.match(/\<svg[^>]*\swidth=/)) {
-        const vbMatch = processedContent.match(/viewBox=["']([^"']+)["']/);
+    // 確保包含標準 width/height
+    if (!svgContent.match(/\<svg[^>]*\swidth=/)) {
+        const vbMatch = svgContent.match(/viewBox=["']([^"']+)["']/);
         if (vbMatch) {
             const [, , w, h] = vbMatch[1].split(/\s+/);
-            processedContent = processedContent.replace('<svg', `<svg width="${w || 1920}" height="${h || 1080}"`);
-            console.log(`    [Preprocessor] ⚠️ 自動補注 width="${w}" height="${h}"`);
+            svgContent = svgContent.replace('<svg', `<svg width="${w || 1920}" height="${h || 1080}"`);
         }
     }
 
-    // 寫入到 outputs/assets/working_copies 目錄下的 work 檔
-    fs.writeFileSync(workPath, processedContent, 'utf8');
-    console.log(`  [Preprocessor] ✅ 轉譯完成，已輸出至工作副本: ${path.basename(workPath)}`);
+    fs.writeFileSync(workPath, svgContent, 'utf8');
     return workPath;
 }
 
