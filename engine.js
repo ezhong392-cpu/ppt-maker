@@ -1,5 +1,5 @@
 /**
- * PPT-MAKER Engine CLI 入口 (V5.1)
+ * PPT-MAKER Engine CLI 入口
  * 職責：CLI 路由。解析命令列參數，呼叫對應的 Engine 方法。
  *
  * 使用方式:
@@ -100,13 +100,15 @@ if (require.main === module) {
 
             } else if (cmd === '--validate') {
                 const projectPath = path.resolve(target);
-                await _engine.init(projectPath);
-                console.log(`🔍 [CLI] 執行 SVG 設計稿預先檢驗...`);
-                const tempOutName = 'validation_temp.pptx';
-                await _engine.compileProject(projectPath, tempOutName);
-                const tempOutPath = path.join(projectPath, 'outputs', tempOutName);
-                if (fs.existsSync(tempOutPath)) fs.unlinkSync(tempOutPath);
-                console.log(`\n✅ [Validate] 檢驗通過！設計稿格式正常，可直接供使用者檢視或輸出。`);
+                const slideSvgs = _engine.findSlideSvgs(projectPath);
+                if (slideSvgs.length === 0) {
+                    console.error(`❌ 找不到 SVG 設計稿，請確認 ${path.join(projectPath, 'slides')} 內是否存在 slide_n.svg`);
+                    process.exit(1);
+                }
+                const { validateSVG } = require('./utils/svg/svg_ai_preprocessor');
+                console.log(`🔍 [CLI] 執行 ${slideSvgs.length} 頁 SVG 安全子集檢驗...`);
+                slideSvgs.forEach(f => validateSVG(fs.readFileSync(f, 'utf8'), f));
+                console.log(`✅ [Validate] 檢驗通過！設計稿格式正常，可直接供使用者檢視或輸出。`);
 
             } else if (cmd === '--xml-health-check') {
                 const projectPath = path.resolve(target);
@@ -120,7 +122,7 @@ if (require.main === module) {
                 const PptxHealthChecker = require('./utils/pptx/pptx_health_checker');
                 const result = await PptxHealthChecker.checkHealth(pptxPath, projectPath);
                 console.log(`\n📊 檢查結果：${result.passed ? '🟢 PASS' : '🔴 FAIL'} (Fatal: ${result.fatals}, Warning: ${result.warnings})`);
-                console.log(`📝 詳細報告已輸出至: ${path.join(projectPath, 'scratch', 'audit', 'gate31_health_report.md')}`);
+                console.log(`📝 詳細報告已輸出至: ${path.join(projectPath, 'outputs', 'audits', 'health_report.md')}`);
                 if (!result.passed) {
                     process.exit(1);
                 }

@@ -1,5 +1,5 @@
 /**
- * PPTX Auto Patcher (GATE 3.1)
+ * PPTX Auto Patcher
  * 自動修補 PPTX 中可修復的結構與數值錯誤（H01, H02, H04, H05），並進行安全備份。
  */
 
@@ -28,7 +28,7 @@ async function patch(pptxPath, projectPath) {
     fs.copyFileSync(pptxPath, backupPath);
 
     // 2. 載入健康報告
-    const reportPath = path.join(projectPath, 'scratch', 'audit', 'gate31_health_report.md');
+    const reportPath = path.join(projectPath, 'outputs', 'audits', 'health_report.md');
     if (!fs.existsSync(reportPath)) {
         // 若報告不存在，先跑一次 checkHealth 產出報告
         await checkHealth(pptxPath, projectPath);
@@ -122,12 +122,12 @@ async function patch(pptxPath, projectPath) {
         fs.writeFileSync(pptxPath, newBuffer);
     }
 
-    // 寫入 patch 日誌到 scratch/audit/gate31_patch_log.md
-    const logDir = path.join(projectPath, 'scratch', 'audit');
+    // 寫入 patch 日誌到 outputs/audits/patch_log.md
+    const logDir = path.join(projectPath, 'outputs', 'audits');
     if (!fs.existsSync(logDir)) {
         fs.mkdirSync(logDir, { recursive: true });
     }
-    const logPath = path.join(logDir, 'gate31_patch_log.md');
+    const logPath = path.join(logDir, 'patch_log.md');
     const logContent = generatePatchLogMarkdown(pptxPath, patchCount, patchLogs);
     fs.writeFileSync(logPath, logContent, 'utf8');
 
@@ -139,7 +139,7 @@ async function patch(pptxPath, projectPath) {
  */
 function generatePatchLogMarkdown(pptxPath, patchCount, logs) {
     const filename = path.basename(pptxPath);
-    let md = `# GATE 3.1 PPTX 自動修補日誌 🔧\n\n`;
+    let md = `# PPTX 自動修補日誌 🔧\n\n`;
     md += `- **檔案名稱**: \`${filename}\`\n`;
     md += `- **修補時間**: ${new Date().toISOString()}\n`;
     md += `- **總共修復項目數**: ${patchCount}\n\n`;

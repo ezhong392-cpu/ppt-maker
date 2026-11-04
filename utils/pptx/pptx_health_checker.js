@@ -1,5 +1,5 @@
 /**
- * PPTX Health Checker (GATE 3.1)
+ * PPTX Health Checker
  * 用 JSZip 解壓 PPTX，對所有投影片 XML 進行健康檢查，並產出報告。
  */
 
@@ -129,13 +129,13 @@ async function checkHealth(pptxPath, projectPath) {
 
     const passed = (fatals === 0);
 
-    // 寫入報告到 scratch/audit/gate31_health_report.md
-    const auditDir = path.join(projectPath, 'scratch', 'audit');
+    // 寫入報告到 outputs/audits/health_report.md
+    const auditDir = path.join(projectPath, 'outputs', 'audits');
     if (!fs.existsSync(auditDir)) {
         fs.mkdirSync(auditDir, { recursive: true });
     }
 
-    const reportPath = path.join(auditDir, 'gate31_health_report.md');
+    const reportPath = path.join(auditDir, 'health_report.md');
     const reportContent = generateReportMarkdown(pptxPath, passed, fatals, warnings, issues);
     fs.writeFileSync(reportPath, reportContent, 'utf8');
 
@@ -152,7 +152,7 @@ async function checkHealth(pptxPath, projectPath) {
  */
 function generateReportMarkdown(pptxPath, passed, fatals, warnings, issues) {
     const filename = path.basename(pptxPath);
-    let md = `# GATE 3.1 PPTX 健康檢查報告 🛡️\n\n`;
+    let md = `# PPTX 健康檢查報告 🛡️\n\n`;
     md += `- **檔案名稱**: \`${filename}\`\n`;
     md += `- **檢查時間**: ${new Date().toISOString()}\n`;
     md += `- **檢查結果**: ${passed ? '🟢 PASS' : '🔴 FAIL'}\n`;

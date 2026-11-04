@@ -1,41 +1,52 @@
 ---
 name: ppt-maker
-description: 簡報生成引擎，將 SVG 設計稿無損轉換為原生 PPTX
+description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損編譯為原生可編輯的 PPTX 物件
 ---
 
-# PPT-Maker (V5.0.0)
+# PPT-Maker
 
-這是一個基於 **「SVG-First Design + OOXML Native Compilation」** 理念打造的簡報生成引擎。
+基於 **「線框稿 (Wireframe) → SVG 設計稿 → OOXML 原生編譯」** 的簡報生成技能。
 
-## 🎯 核心理念
+---
 
-1. **Senior Presentation Design 原則**：我們不僅僅是把字貼上畫布，更是要建立系統。我們信仰「大綱為王、精準座標治理、字體與色彩克制」。所有的排版與視覺決策必須基於邏輯與資訊傳遞，拒絕無意義的裝飾與模板味。
-2. **設計草稿即為最終佈局**：所有視覺設計（包含文字排版、形狀、裝飾）都必須先在一張 $1920 \times 1080$ 的 SVG 畫布上完成。SVG 的座標系統（X, Y, W, H）就是最終 PPT 的排版依據。
-3. **原生編輯權**：我們不將 SVG 當作死圖片貼入 PPT。引擎的任務是讀取 SVG 內的標籤（如 `<rect>`, `<text>`, `<path>`），並在 PPTX 的對應座標處建立一模一樣的 **OOXML 可編輯物件**。
-4. **零降級妥協**：為了保證 100% 的無損轉換，SVG 設計階段受到嚴格的「PPT 安全規範」約束。無法轉換的語法（如濾鏡、複雜網格）將在編譯前被擋下，強制重構。
+## 🚦 必須遵守的 3 份核心指南（各司其職）
 
-## 🚦 必須遵守的指揮官與指南
+1. **`docs/COMMANDER.md`（流程法典）**：
+   - 定義 3 步工作流：`wireframes/` 線框稿 $\to$ `slides/` 設計稿 $\to$ 一鍵編譯。
+   - 嚴格遵守 2 個強制停頓點（Milestones），未經使用者確認嚴禁擅自跳步或自行編譯！
+2. **`docs/DESIGN_GUIDE.md`（視覺法典）**：
+   - 定義線框稿繪製標準（含 `wireframe_0.svg` 全域規格頁）、安全留白率（30%+）、1.5 倍行距與 60-30-10 配色。
+3. **`docs/SVG_SAFE_SUBSET.md`（語法沙盒）**：
+   - 定義編譯器標籤白名單與絕對禁令（嚴禁 filter/mask，立體與光暈效果一律採多層物件疊加）。
 
-1. **`docs/COMMANDER.md`**：你 **必須** 閱讀並遵守。那裡定義了你與使用者互動的「四階段流程」以及必須遵守的「暫停點 (Milestones)」。
-2. **`docs/DESIGN_MASTER_GUIDE.md`**：你 **必須** 閱讀並遵守。那裡定義了資深簡報設計師的底層邏輯（版面系統、呼吸空間、色彩與字體限制），是你在繪圖時不可違背的「設計法典」。
-3. **`icon-engine/ICON_ENGINE.md`**：只要牽涉到「圖示 (Icon) 設計與生成」，你 **必須** 切換並嚴格遵守該模組定義的所有 Stage，包含事前產出 Roster 宣告表與設計計畫。
+---
 
-## 🎨 渲染與編譯路徑
+## 🎨 標準工作流與目錄規範
 
-本系統不再採用舊版的截圖或沙盒混合模式。整個系統只有單一、純淨的工作流：
+```text
+{專案根目錄}/
+├── wireframes/
+│   ├── wireframe_0.svg     ← [Step 1] 全域規格：色票、字體階層、元件樣式、整份大綱
+│   ├── wireframe_1.svg     ← [Step 1] 第 1 頁佈局線框
+│   └── wireframe_2.svg
+├── slides/
+│   ├── slide_1.svg         ← [Step 2] 第 1 頁正式設計稿 (SSOT)
+│   └── slide_2.svg
+├── user_images/            ← （選用）使用者提供的實際照片
+└── outputs/
+    ├── presentation.pptx   ← [Step 3] 100% 原生可編輯 PPTX
+    └── audits/slide_1.png  ← 真實渲染品質審查截圖
+```
 
-**【設計層】SVG 繪製與迭代 (Single Source of Truth, SSOT)**
-- AI 根據使用者需求，在 `assets/preview_slides/slide_{n}.svg` 目錄下生成與即時修改逐頁的 SVG 設計稿。
-- 每次使用者提出修改，直接更新對應的 `slide_{n}.svg`，確保設計稿永遠代表最新確認狀態。
+- **編譯指令**：
+  ```bash
+  node engine.js --compile "<專案絕對路徑>"
+  ```
 
-**【編譯層】原生向量直通編譯 (engine.js + NativeComConverter)**
-- 當使用者確認 SVG 設計稿後，AI 呼叫 `node engine.js --compile {ProjectRoot}`。
-- `engine.js` 以最新確認的 `slide_{n}.svg` 為唯一基準，調用 PowerPoint 官方向量核心 (`NativeComConverter`) 進行 100% 幾何與色彩保真轉換：
-  - 100% 保留 SVG 內所有多層嵌套群組、複合圖示 (Icon)、文字框、色塊與漸層。
-  - 自動微調文字框邊距 (Margin 設為 0) 與對齊，杜絕字體跑版。
-  - 自動匯出真實渲染截圖至 `outputs/audits/` 供品質查核。
+---
 
-## 🚫 絕對禁令
+## 🚫 核心禁令
 
-1. **全面禁止 AI 圖像生成工具**：不允許使用 `generate_image` 或任何類似的工具。所有的圖案、圖示、裝飾，都必須由你手寫 SVG 程式碼來完成。
-2. **禁止擅改資料夾結構**：必須嚴格遵循 `PROJECT_STRUCTURE.md`。
+1. **禁止使用 AI 點陣圖生成工具**：嚴禁使用 `generate_image`，所有圖示與幾何一律手寫向量 SVG。
+2. **禁止使用未支援的 SVG 語法**：嚴禁 `<filter>`、`<mask>`、`<clipPath>`、`<pattern>`、`<foreignObject>`，確保 100% 原生可編輯轉換。
+3. **禁止修改使用者素材**：`user_images/` 內的檔案只讀不寫。

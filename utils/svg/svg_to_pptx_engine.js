@@ -493,7 +493,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             const grp = tagName === 'text' ? null : getImmediateGroup(node);
             const groupId = grp ? (grp.id || 'grp_' + svgChildrenArray.indexOf(grp)) : null;
 
-            // ─── V5.0 源頭阻絕 (Fail-Fast) ───
+            // ─── 源頭阻絕 (Fail-Fast) ───
             const forbiddenTags = ['filter', 'pattern', 'mask', 'clippath'];
             if (forbiddenTags.includes(tagName)) {
                 throw new Error(`[SVG-to-PPTX] 嚴格阻絕: 不支援的標籤 <${tagName}>。請修改 SVG，僅使用實體幾何或多層次實色形狀，禁止使用濾鏡、網格或遮罩！`);
@@ -1069,7 +1069,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 dashType: isDashed ? 'dash' : 'solid'
             };
         } else {
-            // V5.0 強制消除幽靈邊框 (Ghost Border fix)
+            // 強制消除幽靈邊框 (Ghost Border fix)
             shapeOpts.line = { type: 'none', width: 0 };
         }
 

@@ -1,5 +1,5 @@
 /**
- * XML Validator for PPTX Slides (GATE 3.1)
+ * XML Validator for PPTX Slides
  * 零依賴、全自主實現的 XML 結構與數值健康度檢查工具。
  */
 

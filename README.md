@@ -1,43 +1,48 @@
-# PPT-Maker Skill (V5.0.0)
+# PPT-Maker Skill
 
 ## 核心理念：SVG-First Design + OOXML Native Compilation
 
-本技能是一款資深簡報生成引擎，將所有設計草稿於 SVG 畫布（$1920 \times 1080$）完成後，直接無損編譯為 PPTX 原生物件。我們堅持「大綱為王、精準座標治理」，轉換出的不僅是圖像，而是能在 PowerPoint 中完美編輯的原生形狀、文字與圖片。
+所有投影片先在 SVG 畫布（$1920 \times 1080$）上設計，再直接編譯為 PPTX 原生物件。產出的不是圖片，而是能在 PowerPoint 中直接編輯的形狀、文字與圖片。
+
+給 AI 讀的執行規範在 [SKILL.md](SKILL.md) 與 [docs/](docs/)；本文件說明人要怎麼使用。
 
 ## 如何使用此 Skill
 
-本技能支援簡報專案的自動化與程式化向量 PPTX 生成。
-
 ### 前置準備
 1. 確認已安裝 Node.js 執行環境。
-2. 在此 Skill 目錄下執行以下命令安裝相依套件：
+2. 在此 Skill 目錄下安裝相依套件：
    ```bash
    npm install
    ```
+3. （選用）Windows 且安裝 PowerPoint 時，編譯完成會自動產出每頁的審查截圖。
 
-### 起始流程
-在啟動對話時，告訴 AI 您的簡報專案根目錄路徑（`{ProjectRoot}`，例如：`D:/my-slides/`）。AI 將嚴格按照以下四個階段引導您完成製作：
+### 製作流程
+啟動對話時，告訴 AI 您的簡報專案根目錄路徑（`{ProjectRoot}`，例如：`D:/my-slides/`）。AI 會依照以下三個步驟進行，並在兩個停頓點等您確認：
 
-1. **階段一：需求引導與全面盤點 (Discovery Phase)**
-   釐清簡報主題、內容大綱、目標觀眾、視覺風格以及品牌色彩與字體規範。
+1. **線框稿**：AI 先畫 `wireframes/wireframe_0.svg`（整份簡報的色票、字體、元件樣式與大綱），再逐頁畫佈局線框。
+   > **停頓點 1**：確認規格、大綱與每頁構圖。
+2. **正式設計稿**：依確認後的線框稿，在 `slides/` 畫出每頁完稿 SVG。
+   > **停頓點 2**：檢視完稿，可多輪微調（換色、改位置、調大小）直到滿意。
+3. **編譯輸出**：執行 `node engine.js --compile "<專案路徑>"`，產出 `outputs/presentation.pptx` 與 `outputs/audits/` 審查截圖。
 
-2. **階段二：設計系統與畫面通訊錄 (Blueprint Phase)**
-   定義整體版面網格 (Grid)、字體階層表與色彩規範，並將文字稿拆解，產出逐頁的排版數據與設計藍圖。
-   > **暫停點 (Milestone 1)**：AI 會在此展示藍圖並暫停，等待您確認內容與風格無誤後再繼續。
+### 專案目錄結構
 
-3. **階段三：視覺資產拆解與 SVG 元件庫生成 (Asset Generation Phase)**
-   透過純手工編寫 SVG 程式碼，打造所有的圖示與幾何排版，並將其組裝為單頁 SVG 草稿。完成後透過引擎進行語法安全檢驗，產生視覺預覽圖。
-   > **暫停點 (Milestone 2)**：AI 會展示設計預覽圖並暫停，讓您進行多輪的溝通與細節微調（換色、改位置、調大小），直到您完全滿意為止。
-
-4. **階段四：純粹打包與最終輸出 (Final OOXML Compilation Phase)**
-   啟動轉譯核心（`node engine.js --compile`），將您確認的 SVG 設計無痛且精準地編譯為原生 `.pptx` 簡報，並進行最終品質查核。
-
-最終簡報將輸出至專案根目錄的：`{ProjectRoot}/outputs/presentation.pptx`
+```text
+{ProjectRoot}/
+├── wireframes/     ← 線框稿
+├── slides/         ← 正式設計稿
+├── user_images/    ← （選用）您要放進簡報的照片
+└── outputs/        ← 編譯結果與審查截圖
+```
 
 ---
 
 ## 圖片素材與系統限制
 
-- **使用者圖片素材 (user_images/)**：若您希望在簡報中插入實際相片或圖片，請自行放置於 `{ProjectRoot}/user_images/` 資料夾內。引擎會在轉換時將其以 `<p:pic>` 嵌入 PPTX。
-- **純向量手繪原則**：本技能全面禁止使用任何 AI 圖像生成工具產生裝飾或圖示。所有視覺元素皆由程式碼嚴謹計算座標並繪製，以維持高階設計水準。
-- **檔案防護**：AI 將絕對尊重您的專案目錄結構，僅在允許的資料夾（如 `scratch/`、`assets/` 等）中產生暫存與設計檔，不會任意修改或覆蓋您的圖片素材。
+- **使用者圖片素材 (user_images/)**：若要插入實際照片，請自行放在 `{ProjectRoot}/user_images/`。引擎編譯時會以 `<p:pic>` 嵌入 PPTX，不會修改原檔。
+- **純向量手繪原則**：不使用 AI 圖像生成工具，所有圖示與裝飾都由 SVG 程式碼繪製。
+- **SVG 語法限制**：不支援濾鏡、遮罩、裁切路徑等效果，詳見 [docs/SVG_SAFE_SUBSET.md](docs/SVG_SAFE_SUBSET.md)。
+
+## 版本紀錄
+
+版本號只記錄在 `package.json`，變更內容以 git commit 為準。
