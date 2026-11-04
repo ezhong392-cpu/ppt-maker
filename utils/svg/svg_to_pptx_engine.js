@@ -556,8 +556,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         const y2 = parseFloat(gradEl.getAttribute('y2') || '0');
                         const dy = y2 - y1;
                         const dx = x2 - x1;
-                        // 原生 PPT 角度比 SVG 旋轉 90 度，在此修正偏移
-                        angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI) + 90;
+                        // OOXML <a:lin ang> 與 SVG 同為 0°=左→右、順時針遞增，可直接沿用
+                        angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
                         if (angle < 0) angle += 360;
                         if (angle >= 360) angle -= 360;
                     }
@@ -1164,6 +1164,16 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
         else if (tagName === 'path') {
             if (elem.isCirclePreset) {
                 // 直接使用 PPTX 原生 ellipse Preset Shape，避免 custGeom Bezier 曲線造成的鋸齒變形
+                if (elem.gradFillXml) {
+                    // pptxgenjs 不支援漸層填色：先以首色實色佔位，後處理時再替換為 gradFill
+                    const placeholderName = `${finalObjectName}_GRAD_ELLIPSE_${pathCount++}`;
+                    shapeOpts.objectName = placeholderName;
+                    shapeOpts.fill = { color: gradientInfo.stops[0].color };
+                    replacements[placeholderName] = {
+                        custGeomXml: '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>',
+                        gradFillXml: elem.gradFillXml
+                    };
+                }
                 slide.addShape(pres.ShapeType.ellipse, shapeOpts);
                 shapeCount++;
             } else {
