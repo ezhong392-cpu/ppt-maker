@@ -44,11 +44,15 @@ class Engine {
             await this._checkAndPatch(compiledPptx);
 
             // 自動產出真實渲染截圖供品質比對（options.screenshot === false 時略過，供測試使用）
-            if (options.screenshot !== false && process.platform === 'win32') {
-                try {
-                    await this._screenshotPptxWithPowerPoint(compiledPptx, auditsDir);
-                } catch (shotErr) {
-                    console.warn(`⚠️ 審查截圖產出略過: ${shotErr.message}`);
+            if (options.screenshot !== false) {
+                if (process.platform !== 'win32') {
+                    console.warn(`⚠️ 審查截圖需要 Windows + PowerPoint，已略過；可用 --preview 檢視設計稿`);
+                } else {
+                    try {
+                        await this._screenshotPptxWithPowerPoint(compiledPptx, auditsDir);
+                    } catch (shotErr) {
+                        console.warn(`⚠️ 審查截圖產出略過（需要安裝 PowerPoint）: ${shotErr.message}；可用 --preview 檢視設計稿`);
+                    }
                 }
             }
 
@@ -69,18 +73,66 @@ class Engine {
         ];
 
         for (const dir of searchDirs) {
-            if (!fs.existsSync(dir)) continue;
-            const found = fs.readdirSync(dir)
-                .filter(f => f.toLowerCase().endsWith('.svg') && f.toLowerCase().startsWith('slide_'))
-                .sort((a, b) => {
-                    const numA = parseInt(a.match(/\d+/)?.[0] || '0', 10);
-                    const numB = parseInt(b.match(/\d+/)?.[0] || '0', 10);
-                    return numA - numB;
-                })
-                .map(f => path.join(dir, f));
+            const found = this._listNumberedSvgs(dir, 'slide_');
             if (found.length > 0) return found;
         }
         return [];
+    }
+
+    /**
+     * 尋找 wireframes/ 內的 wireframe_n.svg（含 wireframe_0 全域規格頁），依頁碼排序
+     */
+    findWireframeSvgs(projectPath) {
+        return this._listNumberedSvgs(path.join(path.resolve(projectPath), 'wireframes'), 'wireframe_');
+    }
+
+    _listNumberedSvgs(dir, prefix) {
+        if (!fs.existsSync(dir)) return [];
+        return fs.readdirSync(dir)
+            .filter(f => f.toLowerCase().endsWith('.svg') && f.toLowerCase().startsWith(prefix))
+            .sort((a, b) => {
+                const numA = parseInt(a.match(/\d+/)?.[0] || '0', 10);
+                const numB = parseInt(b.match(/\d+/)?.[0] || '0', 10);
+                return numA - numB;
+            })
+            .map(f => path.join(dir, f));
+    }
+
+    /**
+     * 編譯前預覽：用瀏覽器把線框稿與設計稿渲染成 PNG，存到 outputs/previews/
+     * 不需要 PowerPoint，任何平台都能用；圖片相對路徑（如 user_images/）會正確載入
+     */
+    async previewProject(projectPath) {
+        await this.init(projectPath);
+        const wireframes = this.findWireframeSvgs(this.projectPath);
+        const slides = this.findSlideSvgs(this.projectPath);
+        if (wireframes.length === 0 && slides.length === 0) {
+            throw new Error(`找不到可預覽的 SVG（請確認 wireframes/ 或 slides/ 內有 wireframe_n.svg / slide_n.svg）。`);
+        }
+
+        slides.forEach(f => {
+            SvgAiPreprocessor.validateSVG(fs.readFileSync(f, 'utf8'), f).forEach(w => console.warn(`⚠️ ${w}`));
+        });
+
+        const previewsDir = path.join(this.outputPath, 'previews');
+        fs.mkdirSync(previewsDir, { recursive: true });
+
+        const { chromium } = require('playwright');
+        const { pathToFileURL } = require('url');
+        const browser = await chromium.launch();
+        const outputs = [];
+        try {
+            const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+            for (const svgPath of [...wireframes, ...slides]) {
+                await page.goto(pathToFileURL(svgPath).href, { waitUntil: 'load' });
+                const pngPath = path.join(previewsDir, `${path.basename(svgPath, '.svg')}.png`);
+                await page.screenshot({ path: pngPath });
+                outputs.push(pngPath);
+            }
+        } finally {
+            await browser.close();
+        }
+        return outputs;
     }
 
     /**

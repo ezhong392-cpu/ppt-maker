@@ -3,6 +3,7 @@
  * 職責：CLI 路由。解析命令列參數，呼叫對應的 Engine 方法。
  *
  * 使用方式:
+ *   node engine.js --preview [projectPath]
  *   node engine.js --compile [projectPath]
  *   node engine.js --validate [projectPath]
  *   node engine.js --xml-health-check [projectPath] [outputFileName]
@@ -29,6 +30,7 @@ if (require.main === module) {
 
     if (!cmd || !target) {
         console.log('使用方式:');
+        console.log('  node engine.js --preview [projectPath]');
         console.log('  node engine.js --compile [projectPath] [outputFileName]');
         console.log('  node engine.js --validate [projectPath]');
         console.log('  node engine.js --xml-health-check [projectPath] [outputFileName]');
@@ -92,6 +94,11 @@ if (require.main === module) {
                 const images = listUserImages(projectPath);
                 console.log(JSON.stringify(images, null, 2));
                 process.exit(0);
+
+            } else if (cmd === '--preview') {
+                const files = await _engine.previewProject(path.resolve(target));
+                console.log(`🖼️ 預覽完成，共 ${files.length} 張：`);
+                files.forEach(f => console.log(`  - ${f}`));
 
             } else if (cmd === '--compile') {
                 const projectPath = path.resolve(target);

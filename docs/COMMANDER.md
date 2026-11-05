@@ -17,7 +17,8 @@
    - **佈局比例與位置**（左文右圖、三聯卡、2x2 矩陣）。
    - 字型、字級與色碼直接引用 `wireframe_0.svg` 已定義的名稱，不重複定義新值。
 3. 繪製標準見 `docs/DESIGN_GUIDE.md`。
-4. 🛑 **【強制停頓點 1】**：主動展示 `wireframe_0.svg` 與各頁線框稿，等待使用者確認規格、構圖格局與大綱。**未經確認嚴禁直接畫正式完稿！**
+4. 執行 `node engine.js --preview "<專案絕對路徑>"`，把線框稿渲染成 `outputs/previews/wireframe_*.png`，先自己看過一遍有沒有文字重疊或超框。
+5. 🛑 **【強制停頓點 1】**：把 `wireframe_0` 與各頁線框稿的預覽圖展示給使用者，等待確認規格、構圖格局與大綱。**未經確認嚴禁直接畫正式完稿！**
 
 ---
 
@@ -29,7 +30,8 @@
    - 需要圖示時依 `docs/ICON_GUIDE.md` 繪製，直接畫在 slide SVG 內。
    - 語法限制見 `docs/SVG_SAFE_SUBSET.md`。
    - 每頁畫完依 `docs/DESIGN_GUIDE.md` 的「完稿自我檢查」逐項確認。
-3. 🛑 **【強制停頓點 2】**：展示各頁完稿畫面給使用者檢視。**未經確認嚴禁自行執行編譯！**
+3. 執行 `node engine.js --preview "<專案絕對路徑>"` 產出 `outputs/previews/slide_*.png`（同時會檢查 SVG 語法），自己看過並修正明顯問題。
+4. 🛑 **【強制停頓點 2】**：把各頁完稿的預覽圖展示給使用者檢視。**未經確認嚴禁自行執行編譯！**
 
 ---
 
@@ -49,6 +51,7 @@
 ├── slides/                  ← [Step 2] 正式稿目錄 (slide_1.svg ~ slide_n.svg)
 ├── user_images/             ← （選用）使用者提供的實際照片，只讀不寫
 └── outputs/
+    ├── previews/            ← [Step 1、2] --preview 產出的設計稿預覽圖
     ├── presentation.pptx    ← [Step 3] 100% 原生可編輯 PPTX
     └── audits/slide_1.png   ← 真實品質審查截圖
 ```

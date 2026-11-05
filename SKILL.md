@@ -38,10 +38,15 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
 │   └── slide_2.svg
 ├── user_images/            ← （選用）使用者提供的實際照片
 └── outputs/
+    ├── previews/           ← [Step 1、2] 設計稿預覽圖
     ├── presentation.pptx   ← [Step 3] 100% 原生可編輯 PPTX
     └── audits/slide_1.png  ← 真實渲染品質審查截圖
 ```
 
+- **預覽指令**（停頓點前，把線框稿與設計稿渲染成圖片）：
+  ```bash
+  node engine.js --preview "<專案絕對路徑>"
+  ```
 - **編譯指令**：
   ```bash
   node engine.js --compile "<專案絕對路徑>"
