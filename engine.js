@@ -6,13 +6,14 @@
  *   node engine.js --preview [projectPath]
  *   node engine.js --lint [projectPath]
  *   node engine.js --add-slide [projectPath] [layout] [pageNumber]
- *   node engine.js --compile [projectPath]
- *   node engine.js --validate [projectPath]
+ *   node engine.js --compile [projectPath] [outputFileName]
+ *   node engine.js --analyze-template [projectPath]
+ *   node engine.js --screenshot-template [projectPath]
+ *   node engine.js --list-user-images [projectPath]
+ *
+ * 維護用（--compile 已自動執行，見 docs/dev/README.md）:
  *   node engine.js --xml-health-check [projectPath] [outputFileName]
  *   node engine.js --auto-patch [projectPath] [outputFileName]
- *   node engine.js --screenshot-template [projectPath]
- *   node engine.js --analyze-template [projectPath]
- *   node engine.js --list-user-images [projectPath]
  */
 
 const fs = require('fs');
@@ -37,11 +38,8 @@ if (require.main === module) {
         console.log('  node engine.js --lint [projectPath]');
         console.log('  node engine.js --add-slide [projectPath] [layout] [pageNumber]');
         console.log('  node engine.js --compile [projectPath] [outputFileName]');
-        console.log('  node engine.js --validate [projectPath]');
-        console.log('  node engine.js --xml-health-check [projectPath] [outputFileName]');
-        console.log('  node engine.js --auto-patch [projectPath] [outputFileName]');
-        console.log('  node engine.js --screenshot-template [projectPath]');
         console.log('  node engine.js --analyze-template [projectPath]');
+        console.log('  node engine.js --screenshot-template [projectPath]');
         console.log('  node engine.js --list-user-images [projectPath]');
         process.exit(1);
     }
@@ -75,7 +73,7 @@ if (require.main === module) {
                     process.exit(1);
                 }
                 const screenshotDir = path.join(projectPath, 'template_dna', 'screenshots');
-                const files = await _engine._screenshotPptxWithLibreOffice(templatePath, screenshotDir);
+                const files = await _engine.screenshotPptx(templatePath, screenshotDir);
                 console.log(`✅ 範本截圖完成，共 ${files.length} 頁`);
                 files.forEach(f => console.log(`  - ${f}`));
                 process.exit(0);
@@ -105,20 +103,6 @@ if (require.main === module) {
                 const projectPath = path.resolve(target);
                 const outPath = await _engine.compileProject(projectPath, outName);
                 console.log(`\n🎉 編譯完成！輸出檔案：${outPath}`);
-
-            } else if (cmd === '--validate') {
-                const projectPath = path.resolve(target);
-                const slideSvgs = _engine.findSlideSvgs(projectPath);
-                if (slideSvgs.length === 0) {
-                    console.error(`❌ 找不到 SVG 設計稿，請確認 ${path.join(projectPath, 'slides')} 內是否存在 slide_n.svg`);
-                    process.exit(1);
-                }
-                const { validateSVG } = require('./utils/svg/svg_ai_preprocessor');
-                console.log(`🔍 [CLI] 執行 ${slideSvgs.length} 頁 SVG 安全子集檢驗...`);
-                slideSvgs.forEach(f => {
-                    validateSVG(fs.readFileSync(f, 'utf8'), f).forEach(w => console.warn(`⚠️ ${w}`));
-                });
-                console.log(`✅ [Validate] 檢驗通過！設計稿格式正常，可直接供使用者檢視或輸出。`);
 
             } else if (cmd === '--xml-health-check') {
                 const projectPath = path.resolve(target);

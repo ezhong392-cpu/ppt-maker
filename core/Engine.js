@@ -18,11 +18,9 @@ class Engine {
     constructor() {
         this.projectPath = '';
         this.outputPath = '';
-        this.tempDir = '';
     }
     /**
      * [SSOT 策略編譯] 讀取 slides/slide_*.svg 設計稿，進行安全子集驗證後編譯為原生 PPTX
-     * 相容舊目錄 assets/preview_slides/
      */
     async compileProject(projectPath, outputFileName = 'presentation.pptx', options = {}) {
         await this.init(projectPath);
@@ -50,7 +48,7 @@ class Engine {
                     console.warn(`⚠️ 審查截圖需要 Windows + PowerPoint，已略過；可用 --preview 檢視設計稿`);
                 } else {
                     try {
-                        await this._screenshotPptxWithPowerPoint(compiledPptx, auditsDir);
+                        await this.screenshotPptx(compiledPptx, auditsDir);
                     } catch (shotErr) {
                         console.warn(`⚠️ 審查截圖產出略過（需要安裝 PowerPoint）: ${shotErr.message}；可用 --preview 檢視設計稿`);
                     }
@@ -64,20 +62,10 @@ class Engine {
     }
 
     /**
-     * 依序尋找 slides/ 與舊目錄 assets/preview_slides/ 內的 slide_n.svg，依頁碼排序
+     * 尋找 slides/ 內的 slide_n.svg，依頁碼排序
      */
     findSlideSvgs(projectPath) {
-        const root = path.resolve(projectPath);
-        const searchDirs = [
-            path.join(root, 'slides'),
-            path.join(root, 'assets', 'preview_slides')
-        ];
-
-        for (const dir of searchDirs) {
-            const found = this._listNumberedSvgs(dir, 'slide_');
-            if (found.length > 0) return found;
-        }
-        return [];
+        return this._listNumberedSvgs(path.join(path.resolve(projectPath), 'slides'), 'slide_');
     }
 
     /**
@@ -204,7 +192,6 @@ class Engine {
         }
 
         const existing = this.findSlideSvgs(this.projectPath)
-            .filter(f => path.dirname(f) === this.slidesDir)
             .map(f => parseInt(path.basename(f).match(/\d+/)?.[0] || '0', 10));
         const n = pageNumber || (existing.length ? Math.max(...existing) + 1 : 1);
         const target = path.join(this.slidesDir, `slide_${n}.svg`);
@@ -299,9 +286,10 @@ class Engine {
     }
 
     /**
-     * 使用 PowerPoint COM 自動化匯出真實投影片 PNG 供品質審查
+     * 使用 PowerPoint COM 自動化把 PPTX 逐頁匯出為 PNG（需要 Windows + PowerPoint）
+     * @returns {string[]} 匯出的 PNG 路徑
      */
-    async _screenshotPptxWithPowerPoint(pptxPath, auditsDir) {
+    async screenshotPptx(pptxPath, auditsDir) {
         if (!fs.existsSync(auditsDir)) fs.mkdirSync(auditsDir, { recursive: true });
         const resolvedPptx = path.resolve(pptxPath);
         const resolvedAudits = path.resolve(auditsDir);
@@ -326,7 +314,10 @@ try {
         const { execSync } = require('child_process');
         const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
         execSync(`powershell -NoProfile -EncodedCommand ${encoded}`, { stdio: 'ignore' });
-        console.log(`📸 [Audit] 已產出真實渲染截圖至: ${resolvedAudits}`);
+        console.log(`📸 已產出截圖至: ${resolvedAudits}`);
+        return fs.readdirSync(resolvedAudits)
+            .filter(f => /^slide_\d+\.png$/i.test(f))
+            .map(f => path.join(resolvedAudits, f));
     }
 
     async init(projectPath) {
@@ -335,53 +326,17 @@ try {
         this.slidesDir = path.join(this.projectPath, 'slides');
         this.outputPath = path.join(this.projectPath, 'outputs');
         this.auditsDir = path.join(this.outputPath, 'audits');
-        this.tempDir = path.join(this.outputPath, 'temp', 'cache');
-        
+
         const dirs = [
             this.wireframesDir,
             this.slidesDir,
             this.outputPath,
-            this.auditsDir,
-            this.tempDir
+            this.auditsDir
         ];
-        
+
         dirs.forEach(d => {
             if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
         });
-    }
-
-    /**
-     * 將 PPTX 匯出為逐頁 PNG（優先 PowerPoint，失敗時退回 LibreOffice）
-     */
-    async _screenshotPptxWithLibreOffice(pptxPath, outputDir) {
-        const { execSync } = require('child_process');
-        fs.mkdirSync(outputDir, { recursive: true });
-
-        try {
-            console.log("正在使用 PowerPoint 原生引擎產出全頁 PNG 預覽...");
-            const psScript = `
-                $ErrorActionPreference = "Stop"
-                $ppt = New-Object -ComObject PowerPoint.Application
-                $msoFalse = 0
-                $ppt.Visible = $msoFalse
-                $pres = $ppt.Presentations.Open('${pptxPath}', $msoFalse, $msoFalse, $msoFalse)
-                $tempExport = Join-Path '${outputDir}' 'temp_export_ppt'
-                $pres.SaveAs($tempExport, 18)
-                $pres.Close()
-                $ppt.Quit()
-                Move-Item -Path (Join-Path $tempExport '*') -Destination '${outputDir}' -Force
-                Remove-Item -Path $tempExport -Recurse
-            `;
-            execSync(`powershell -Command "${psScript.replace(/\n/g, ';').replace(/"/g, '\\"')}"`, { stdio: 'inherit' });
-        } catch (e) {
-            console.warn("PowerPoint 截圖失敗，退回使用 LibreOffice (僅能產生封面)...", e.message);
-            const sofficePath = process.env.LIBRE_OFFICE_PATH
-                || 'C:\\Program Files\\LibreOffice\\program\\soffice.exe';
-            if (!fs.existsSync(sofficePath)) throw new Error(`找不到 LibreOffice 或 PowerPoint: ${sofficePath}`);
-            execSync(`"${sofficePath}" --headless --convert-to png "${pptxPath}" --outdir "${outputDir}"`, { stdio: 'inherit' });
-        }
-
-        return fs.readdirSync(outputDir).filter(f => f.toLowerCase().endsWith('.png')).map(f => path.join(outputDir, f));
     }
 }
 
