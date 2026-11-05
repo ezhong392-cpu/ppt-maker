@@ -549,6 +549,11 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     const isRadial = gradEl.tagName.toLowerCase() === 'radialgradient';
                     if (isRadial) {
                         typeGradient = 'radial';
+                        // PPT 的 circle 漸層延伸到外框角落（半徑 = 外框半寬 × √2），
+                        // SVG 則在外框邊緣結束；縮放 offset 讓兩者在形狀邊緣收在同一個顏色
+                        stops.forEach(st => { st.offset *= Math.SQRT1_2; });
+                        const last = stops[stops.length - 1];
+                        if (last) stops.push({ ...last, offset: 1 });
                     } else if (gradEl.tagName.toLowerCase() === 'lineargradient') {
                         const x1 = parseFloat(gradEl.getAttribute('x1') || '0');
                         const y1 = parseFloat(gradEl.getAttribute('y1') || '0');
