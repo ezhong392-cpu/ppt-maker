@@ -15,9 +15,9 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
    - 定義 3 步工作流：`wireframes/` 線框稿 $\to$ `slides/` 設計稿 $\to$ 一鍵編譯。
    - 嚴格遵守 2 個強制停頓點（Milestones），未經使用者確認嚴禁擅自跳步或自行編譯！
 2. **`docs/DESIGN_GUIDE.md`（視覺法典）**：
-   - 定義線框稿繪製標準（含 `wireframe_0.svg` 全域規格頁）、字體階層、安全留白率（30%+）、1.5 倍行距、60-30-10 配色與裝飾規則。
-3. **`docs/PAGE_PATTERNS.md`（頁面類型）**：
-   - 定義封面、概覽、介紹、重點、對比、流程、結尾 7 種頁面的版面配置，每種都有 `layouts/` 骨架可直接複製。每頁動筆前先決定類型。
+   - 分兩層：**技術規範**（必守：線框稿標準、`wireframe_0.svg` 規格、最小字級、不超框不重疊、轉換陷阱）與**預設風格**（留白、行距、配色、裝飾，使用者或範本沒指定時才用）。
+3. **`docs/PAGE_PATTERNS.md`（參考版面，選用）**：
+   - 封面、概覽、介紹、重點、對比、流程、結尾 7 種常見頁面的參考版面，每種都有 `layouts/` 骨架可直接複製。沒有方向時參考，不是每頁都要套用。
 4. **`docs/SVG_SAFE_SUBSET.md`（語法沙盒）**：
    - 定義編譯器標籤白名單、絕對禁令（嚴禁 filter/mask）與已知轉換限制。
 5. **`docs/ICON_GUIDE.md`（圖示指南）**：
@@ -51,7 +51,7 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
   ```bash
   node engine.js --analyze-template "<專案絕對路徑>"
   ```
-- **新增投影片指令**（從 `layouts/` 的版面骨架複製，類型代號見 `docs/PAGE_PATTERNS.md`）：
+- **新增投影片指令**（選用，線框稿剛好符合某種參考版面時，從 `layouts/` 複製骨架；代號見 `docs/PAGE_PATTERNS.md`）：
   ```bash
   node engine.js --add-slide "<專案絕對路徑>" <類型代號> [頁碼]
   ```
