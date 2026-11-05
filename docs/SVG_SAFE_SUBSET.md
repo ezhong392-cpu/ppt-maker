@@ -18,7 +18,8 @@
 
 ### 2. 允許的樣式屬性
 - **填色與描邊**：`fill`, `stroke`, `stroke-width`, `opacity`, `fill-opacity`, `stroke-opacity`。
-- **虛線**：`stroke-dasharray`。
+- **線條樣式**：`stroke-dasharray`、`stroke-linecap`、`stroke-linejoin`、`stroke-miterlimit`。
+- **描邊漸層**：`stroke="url(#漸層ID)"`，線性與放射漸層皆可。
 - **文字樣式**：`font-family`, `font-size`, `font-weight="bold"` 或 `normal`, `text-anchor`。
 
 ---
@@ -40,6 +41,5 @@
 1. **線性漸層**：只取 `x1/y1/x2/y2` 的方向；`gradientUnits="userSpaceOnUse"` 會被忽略。
 2. **放射漸層**：支援 `cx/cy/r/fx/fy` 與 `userSpaceOnUse`。PowerPoint 只有一個中心點，有 `fx/fy` 時以焦點（亮點）為中心；靠近亮點那一側的邊緣顏色會比 SVG 預覽淺一些。
 3. **`gradientTransform`**：會被忽略，漸層不會旋轉或縮放。
-4. **描邊漸層**：`stroke="url(#...)"` 只會取第一個顏色，變成單色線。
-5. **縮放群組內的描邊**：`scale()` 不會放大 `stroke-width`；`stroke-linecap`、`stroke-linejoin` 不會保留。
-6. **文字漸層**：只支援線性漸層。
+4. **文字漸層**：只支援線性漸層。
+5. **非等比縮放的描邊**：`scale(2, 1)` 這類 X、Y 不同倍率的縮放，描邊寬度取兩者的平均，不會像 SVG 一樣橫粗直細。

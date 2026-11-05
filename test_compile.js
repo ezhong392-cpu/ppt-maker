@@ -46,6 +46,20 @@ const SLIDES = {
   <g font-family="Courier New"><text x="100" y="600" font-size="48" fill="#000000">InheritedText</text></g>
   <text x="100" y="750" font-family="sans-serif" font-size="48" fill="#000000">GenericText</text>
 </svg>`,
+    // 第 3 頁：描邊
+    slide_3: `${SVG_HEAD}
+  <defs>
+    <linearGradient id="sg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#A1A1A1"/><stop offset="1" stop-color="#A2A2A2"/></linearGradient>
+    <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B1B1B1"/><stop offset="1" stop-color="#B2B2B2"/></linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+  <g transform="translate(100,100) scale(3)"><path d="M 0 0 L 100 0" stroke="#C1C1C1" stroke-width="4" fill="none"/></g>
+  <path d="M 100 300 L 600 300" stroke="#C2C2C2" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <polyline points="100,400 300,600 500,400" stroke="#C3C3C3" stroke-width="10" stroke-linejoin="round" fill="none"/>
+  <polyline points="700,400 900,600 1100,400" stroke="#C4C4C4" stroke-width="10" fill="none"/>
+  <path d="M 100 800 C 400 650 700 950 1000 800" stroke="url(#sg)" stroke-width="12" fill="none"/>
+  <circle cx="1500" cy="600" r="200" fill="none" stroke="url(#cg)" stroke-width="16"/>
+</svg>`,
 };
 
 function listShapes(slideXml) {
@@ -82,6 +96,7 @@ async function main() {
     const zip = await JSZip.loadAsync(fs.readFileSync(pptxPath));
     const slide1 = listShapes(await zip.file('ppt/slides/slide1.xml').async('string'));
     const slide2 = listShapes(await zip.file('ppt/slides/slide2.xml').async('string'));
+    const slide3 = listShapes(await zip.file('ppt/slides/slide3.xml').async('string'));
 
     // ─── 漸層 ───
     const horizontal = findShapeWithColor(slide1, '111111');
@@ -128,6 +143,26 @@ async function main() {
     assert.strictEqual(typeface(findShapeWithText(slide2, 'InheritedText')), 'Courier New', '應繼承 <g> 的字型');
     assert.strictEqual(typeface(findShapeWithText(slide2, 'GenericText')), 'Microsoft JhengHei', '通用字族應使用預設字型');
     console.log('✓ 字型');
+
+    // ─── 描邊 ───
+    const line = sp => (sp.match(/<a:ln\b[^>]*>[\s\S]*?<\/a:ln>/) || [''])[0];
+    const lineWidth = sp => parseInt((line(sp).match(/<a:ln w="(\d+)"/) || [])[1], 10);
+    // stroke-width 4 × scale(3) = 12px = 6pt = 76200 EMU
+    assert.strictEqual(lineWidth(findShapeWithColor(slide3, 'C1C1C1')), 76200, '縮放群組內的描邊寬度應跟著放大');
+    console.log('✓ 縮放群組的描邊寬度');
+
+    assert.ok(line(findShapeWithColor(slide3, 'C2C2C2')).includes('cap="rnd"'), 'stroke-linecap="round" 應輸出 cap="rnd"');
+    assert.ok(line(findShapeWithColor(slide3, 'C4C4C4')).includes('cap="flat"'), '預設線頭應為 flat（SVG 的 butt）');
+    assert.ok(line(findShapeWithColor(slide3, 'C3C3C3')).includes('<a:round/>'), 'stroke-linejoin="round" 應輸出 <a:round/>');
+    assert.ok(line(findShapeWithColor(slide3, 'C4C4C4')).includes('<a:miter lim="400000"/>'), '預設轉角應為 miter，限制 4 倍');
+    console.log('✓ 線頭與轉角');
+
+    const strokeGrad = line(findShapeWithColor(slide3, 'A1A1A1'));
+    assert.ok(strokeGrad.includes('<a:gradFill') && strokeGrad.includes('val="A2A2A2"'), '描邊漸層應輸出完整的 gradFill');
+    assert.ok(!strokeGrad.includes('<a:solidFill>'), '描邊漸層不應殘留實色');
+    const ringSp = findShapeWithColor(slide3, 'B1B1B1');
+    assert.ok(ringSp.includes('prst="ellipse"') && line(ringSp).includes('<a:lin ang="5400000"'), '圓形的描邊漸層也應保留');
+    console.log('✓ 描邊漸層');
 
     fs.rmSync(projectPath, { recursive: true, force: true });
     console.log('🎉 所有編譯回歸測試順利通過！');

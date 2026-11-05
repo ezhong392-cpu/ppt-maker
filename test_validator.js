@@ -108,7 +108,7 @@ function runTests() {
     assert.throws(() => validateSVG(svg('<use href="#a"/><marker id="m"/>'), 'u.svg'), /<use>、<marker>/);
     assert.deepStrictEqual(validateSVG(svg('<sodipodi:namedview/><rect/>'), 'ns.svg'), [], '命名空間標籤應略過');
     const warnings = validateSVG(svg('<linearGradient gradientTransform="rotate(45)"/><path stroke="url(#g)"/>'), 'w.svg');
-    assert.strictEqual(warnings.length, 2, '應回報 gradientTransform 與描邊漸層兩個警告');
+    assert.strictEqual(warnings.length, 1, '應只回報 gradientTransform 警告（描邊漸層已支援）');
     console.log('✓ SVG 安全子集白名單偵測通過');
 
     console.log('🎉 所有 XML 驗證器單元測試順利通過！');

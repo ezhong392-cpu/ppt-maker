@@ -486,6 +486,104 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             return immediateG;
         }
 
+        // 解析 <linearGradient>/<radialGradient> 為停駐點、角度與放射中心（填色與描邊共用）
+        function parseGradient(gradEl, node) {
+            const stops = [];
+            gradEl.querySelectorAll('stop').forEach(stop => {
+                const stopStyle = window.getComputedStyle(stop);
+                const resolvedStop = resolveColor(stopStyle.stopColor, stop.getAttribute('stop-color'));
+                const offsetRaw = stop.getAttribute('offset') || '0';
+                let offsetNum = 0;
+                if (offsetRaw.endsWith('%')) {
+                    offsetNum = parseFloat(offsetRaw) / 100;
+                } else {
+                    offsetNum = parseFloat(offsetRaw);
+                }
+                if (isNaN(offsetNum)) offsetNum = 0;
+
+                stops.push({
+                    offset: offsetNum,
+                    color: resolvedStop.hex,
+                    opacity: parseFloat(stop.getAttribute('stop-opacity') || stopStyle.stopOpacity || '1') * resolvedStop.alpha
+                });
+            });
+            
+            let angle = 90;
+            let typeGradient = 'linear';
+            let focus = null;
+            const isRadial = gradEl.tagName.toLowerCase() === 'radialgradient';
+            if (isRadial) {
+                typeGradient = 'radial';
+                // 將 cx/cy/r/fx/fy 換算為外框比例座標（0~1）；userSpaceOnUse 以元素外框換算
+                const userSpace = gradEl.getAttribute('gradientUnits') === 'userSpaceOnUse';
+                let bbox = { x: 0, y: 0, width: 1, height: 1 };
+                if (userSpace) { try { bbox = node.getBBox(); } catch (e) {} }
+                const frac = (name, def, origin, size) => {
+                    const raw = gradEl.getAttribute(name);
+                    const v = parseFloat(raw);
+                    if (raw === null || isNaN(v)) return def;
+                    if (raw.trim().endsWith('%')) return v / 100;
+                    return userSpace ? (v - origin) / (size || 1) : v;
+                };
+                const clamp01 = v => Math.min(1, Math.max(0, v));
+                const cx = frac('cx', 0.5, bbox.x, bbox.width);
+                const cy = frac('cy', 0.5, bbox.y, bbox.height);
+                const r = frac('r', 0.5, 0, userSpace ? (bbox.width + bbox.height) / 2 : 1);
+                // PPT 只有一個中心點，以焦點（亮點位置）為準
+                focus = { x: clamp01(frac('fx', cx, bbox.x, bbox.width)), y: clamp01(frac('fy', cy, bbox.y, bbox.height)) };
+
+                // PPT 的 circle 漸層從中心延伸到最遠的外框角落，SVG 則在半徑 r 結束；
+                // 縮放 offset 讓兩者在同一個距離收在同一個顏色。
+                // 焦點偏離圓心時，SVG 在遠側要多走「焦點到圓心」的距離才到邊緣，以遠側為準
+                const reach = Math.max(...[[0, 0], [1, 0], [0, 1], [1, 1]]
+                    .map(([px, py]) => Math.hypot(px - focus.x, py - focus.y)));
+                const farEdge = r + Math.hypot(focus.x - cx, focus.y - cy);
+                const scale = reach > 0 ? farEdge / reach : 1;
+                stops.forEach(st => { st.offset = Math.min(1, st.offset * scale); });
+                const last = stops[stops.length - 1];
+                if (last && last.offset < 1) stops.push({ ...last, offset: 1 });
+            } else if (gradEl.tagName.toLowerCase() === 'lineargradient') {
+                const x1 = parseFloat(gradEl.getAttribute('x1') || '0');
+                const y1 = parseFloat(gradEl.getAttribute('y1') || '0');
+                const x2 = parseFloat(gradEl.getAttribute('x2') || (gradEl.getAttribute('x2') === null ? '1' : '100'));
+                const y2 = parseFloat(gradEl.getAttribute('y2') || '0');
+                const dy = y2 - y1;
+                const dx = x2 - x1;
+                // OOXML <a:lin ang> 與 SVG 同為 0°=左→右、順時針遞增，可直接沿用
+                angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+                if (angle < 0) angle += 360;
+                if (angle >= 360) angle -= 360;
+            }
+            
+            return { typeGradient, angle, focus, stops };
+        }
+
+        // 漸層 → DrawingML <a:gradFill>；opacity 為元素本身的 fill/stroke 透明度
+        function gradientToXml(info, opacity = 1) {
+            let xml = `<a:gradFill rotWithShape="1"><a:gsLst>`;
+            info.stops.forEach(st => {
+                let offsetVal = st.offset;
+                if (isNaN(offsetVal) || offsetVal === undefined || offsetVal === null) offsetVal = 0;
+                const pos = Math.round(offsetVal * 100000);
+                const finalOpacity = (st.opacity !== undefined ? st.opacity : 1) * (opacity !== undefined ? opacity : 1);
+                const alphaXml = finalOpacity < 1 ? `<a:alpha val="${Math.round(finalOpacity * 100000)}"/>` : '';
+                xml += `<a:gs pos="${pos}"><a:srgbClr val="${st.color}">${alphaXml}</a:srgbClr></a:gs>`;
+            });
+            xml += `</a:gsLst>`;
+
+            if (info.typeGradient === 'radial' && info.focus) {
+                // fillToRect 的 l/t/r/b 為中心點距外框四邊的比例，四者相同即為正中央
+                const { x: fx, y: fy } = info.focus;
+                const pct = v => Math.round(v * 100000);
+                xml += `<a:path path="circle"><a:fillToRect l="${pct(fx)}" t="${pct(fy)}" r="${pct(1 - fx)}" b="${pct(1 - fy)}"/></a:path></a:gradFill>`;
+            } else {
+                let angleVal = info.angle;
+                if (isNaN(angleVal) || angleVal === undefined || angleVal === null) angleVal = 90;
+                xml += `<a:lin ang="${Math.round(angleVal * 60000)}" scaled="1"/></a:gradFill>`;
+            }
+            return xml;
+        }
+
         const svgChildrenArray = Array.from(svg.children);
         const results = [];
 
@@ -527,79 +625,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 }
                 isGradient = true;
                 if (gradEl) {
-                    const stops = [];
-                    gradEl.querySelectorAll('stop').forEach(stop => {
-                        const stopStyle = window.getComputedStyle(stop);
-                        const resolvedStop = resolveColor(stopStyle.stopColor, stop.getAttribute('stop-color'));
-                        const offsetRaw = stop.getAttribute('offset') || '0';
-                        let offsetNum = 0;
-                        if (offsetRaw.endsWith('%')) {
-                            offsetNum = parseFloat(offsetRaw) / 100;
-                        } else {
-                            offsetNum = parseFloat(offsetRaw);
-                        }
-                        if (isNaN(offsetNum)) offsetNum = 0;
-
-                        stops.push({
-                            offset: offsetNum,
-                            color: resolvedStop.hex,
-                            opacity: parseFloat(stop.getAttribute('stop-opacity') || stopStyle.stopOpacity || '1') * resolvedStop.alpha
-                        });
-                    });
-                    
-                    let angle = 90;
-                    let typeGradient = 'linear';
-                    let focus = null;
-                    const isRadial = gradEl.tagName.toLowerCase() === 'radialgradient';
-                    if (isRadial) {
-                        typeGradient = 'radial';
-                        // 將 cx/cy/r/fx/fy 換算為外框比例座標（0~1）；userSpaceOnUse 以元素外框換算
-                        const userSpace = gradEl.getAttribute('gradientUnits') === 'userSpaceOnUse';
-                        let bbox = { x: 0, y: 0, width: 1, height: 1 };
-                        if (userSpace) { try { bbox = node.getBBox(); } catch (e) {} }
-                        const frac = (name, def, origin, size) => {
-                            const raw = gradEl.getAttribute(name);
-                            const v = parseFloat(raw);
-                            if (raw === null || isNaN(v)) return def;
-                            if (raw.trim().endsWith('%')) return v / 100;
-                            return userSpace ? (v - origin) / (size || 1) : v;
-                        };
-                        const clamp01 = v => Math.min(1, Math.max(0, v));
-                        const cx = frac('cx', 0.5, bbox.x, bbox.width);
-                        const cy = frac('cy', 0.5, bbox.y, bbox.height);
-                        const r = frac('r', 0.5, 0, userSpace ? (bbox.width + bbox.height) / 2 : 1);
-                        // PPT 只有一個中心點，以焦點（亮點位置）為準
-                        focus = { x: clamp01(frac('fx', cx, bbox.x, bbox.width)), y: clamp01(frac('fy', cy, bbox.y, bbox.height)) };
-
-                        // PPT 的 circle 漸層從中心延伸到最遠的外框角落，SVG 則在半徑 r 結束；
-                        // 縮放 offset 讓兩者在同一個距離收在同一個顏色。
-                        // 焦點偏離圓心時，SVG 在遠側要多走「焦點到圓心」的距離才到邊緣，以遠側為準
-                        const reach = Math.max(...[[0, 0], [1, 0], [0, 1], [1, 1]]
-                            .map(([px, py]) => Math.hypot(px - focus.x, py - focus.y)));
-                        const farEdge = r + Math.hypot(focus.x - cx, focus.y - cy);
-                        const scale = reach > 0 ? farEdge / reach : 1;
-                        stops.forEach(st => { st.offset = Math.min(1, st.offset * scale); });
-                        const last = stops[stops.length - 1];
-                        if (last && last.offset < 1) stops.push({ ...last, offset: 1 });
-                    } else if (gradEl.tagName.toLowerCase() === 'lineargradient') {
-                        const x1 = parseFloat(gradEl.getAttribute('x1') || '0');
-                        const y1 = parseFloat(gradEl.getAttribute('y1') || '0');
-                        const x2 = parseFloat(gradEl.getAttribute('x2') || (gradEl.getAttribute('x2') === null ? '1' : '100'));
-                        const y2 = parseFloat(gradEl.getAttribute('y2') || '0');
-                        const dy = y2 - y1;
-                        const dx = x2 - x1;
-                        // OOXML <a:lin ang> 與 SVG 同為 0°=左→右、順時針遞增，可直接沿用
-                        angle = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
-                        if (angle < 0) angle += 360;
-                        if (angle >= 360) angle -= 360;
-                    }
-                    
-                    gradientInfo = {
-                        typeGradient: typeGradient,
-                        angle: angle,
-                        focus: focus,
-                        stops: stops
-                    };
+                    gradientInfo = parseGradient(gradEl, node);
+                    const stops = gradientInfo.stops;
                     
                     if (stops.length > 0) fill = stops[0].color;
                 }
@@ -612,24 +639,37 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             const rawStrokeSrc = style.stroke || node.getAttribute('stroke') || 'none';
             let stroke = 'none';
             let strokeExtraOpacity = 1;
+            let strokeGradient = null;
             if (rawStrokeSrc.startsWith('url(')) {
                 const gradId = rawStrokeSrc.substring(4, rawStrokeSrc.length - 1).replace(/['"]/g, '').replace('#', '');
                 const gradEl = document.getElementById(gradId);
-                if (gradEl) {
-                    const stops = [];
-                    gradEl.querySelectorAll('stop').forEach(stop => {
-                        const stopStyle = window.getComputedStyle(stop);
-                        const resolvedStop = resolveColor(stopStyle.stopColor, stop.getAttribute('stop-color'));
-                        stops.push(resolvedStop.hex);
-                    });
-                    if (stops.length > 0) stroke = stops[0];
+                if (gradEl && /gradient$/i.test(gradEl.tagName)) {
+                    strokeGradient = parseGradient(gradEl, node);
+                    if (strokeGradient.stops.length > 0) stroke = strokeGradient.stops[0].color;
+                    else strokeGradient = null;
                 }
             } else {
                 const resolvedStroke = resolveColor(style.stroke, node.getAttribute('stroke'));
                 stroke = resolvedStroke.hex;
                 strokeExtraOpacity = resolvedStroke.alpha;
             }
-            const strokeWidth = parseFloat(node.getAttribute('stroke-width') || style.strokeWidth || '0') * strokeScale;
+
+            // 描邊寬度要乘上元素與祖先群組 transform 的縮放（scale(2) 的線條要變 2 倍粗）
+            let transformScale = 1;
+            for (let n = node; n && n !== svg; n = n.parentElement) {
+                const t = n.transform && n.transform.baseVal && n.transform.baseVal.consolidate();
+                if (t) transformScale *= Math.sqrt(Math.abs(t.matrix.a * t.matrix.d - t.matrix.b * t.matrix.c));
+            }
+            const strokeWidth = parseFloat(node.getAttribute('stroke-width') || style.strokeWidth || '0') * strokeScale * transformScale;
+
+            // 線頭與轉角：對應 DrawingML <a:ln cap> 與 <a:round/>/<a:bevel/>/<a:miter/>
+            const capAttr = (node.getAttribute('stroke-linecap') || style.strokeLinecap || 'butt').trim();
+            const lineCap = { round: 'rnd', square: 'sq' }[capAttr] || 'flat';
+            const joinAttr = (node.getAttribute('stroke-linejoin') || style.strokeLinejoin || 'miter').trim();
+            const miterLimit = parseFloat(node.getAttribute('stroke-miterlimit') || style.strokeMiterlimit || '4') || 4;
+            const lineJoinXml = joinAttr === 'round' ? '<a:round/>'
+                : joinAttr === 'bevel' ? '<a:bevel/>'
+                : `<a:miter lim="${Math.round(miterLimit * 100000)}"/>`;
             
             const globalOpacity = parseFloat(node.getAttribute('opacity') || style.opacity || '1');
             const fillOpacityAttr = node.getAttribute('fill-opacity') || style.fillOpacity;
@@ -980,35 +1020,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         `</a:custGeom>`;
                 }
 
-                let gradFillXml = '';
-                if (isGradient && gradientInfo) {
-                    gradFillXml = `<a:gradFill rotWithShape="1"><a:gsLst>`;
-                    gradientInfo.stops.forEach(st => {
-                        let offsetVal = st.offset;
-                        if (isNaN(offsetVal) || offsetVal === undefined || offsetVal === null) offsetVal = 0;
-                        const pos = Math.round(offsetVal * 100000);
-                        const finalOpacity = st.opacity !== undefined ? (st.opacity * (fillOpacity !== undefined ? fillOpacity : 1)) : (fillOpacity !== undefined ? fillOpacity : 1);
-                        let alphaXml = '';
-                        if (finalOpacity < 1) {
-                            alphaXml = `<a:alpha val="${Math.round(finalOpacity * 100000)}"/>`;
-                        }
-                        gradFillXml += `<a:gs pos="${pos}"><a:srgbClr val="${st.color}">${alphaXml}</a:srgbClr></a:gs>`;
-                    });
-                    gradFillXml += `</a:gsLst>`;
-
-                    if (gradientInfo.typeGradient === 'radial' && gradientInfo.focus) {
-                        // fillToRect 的 l/t/r/b 為中心點距外框四邊的比例，四者相同即為正中央
-                        const { x: fx, y: fy } = gradientInfo.focus;
-                        const pct = v => Math.round(v * 100000);
-                        gradFillXml += `<a:path path="circle"><a:fillToRect l="${pct(fx)}" t="${pct(fy)}" r="${pct(1 - fx)}" b="${pct(1 - fy)}"/></a:path></a:gradFill>`;
-                    } else {
-                        let angleVal = gradientInfo.angle;
-                        if (isNaN(angleVal) || angleVal === undefined || angleVal === null) angleVal = 90;
-                        const angVal = Math.round(angleVal * 60000);
-
-                        gradFillXml += `<a:lin ang="${angVal}" scaled="1"/></a:gradFill>`;
-                    }
-                }
+                const gradFillXml = isGradient && gradientInfo ? gradientToXml(gradientInfo, fillOpacity) : '';
+                const strokeGradXml = strokeGradient ? gradientToXml(strokeGradient, strokeOpacity) : '';
 
                 results.push({
                     tagName: 'path',
@@ -1022,6 +1035,9 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     isGradient, gradientInfo,
                     custGeomXml,
                     gradFillXml,
+                    strokeGradXml,
+                    lineCap,
+                    lineJoinXml,
                     isCirclePreset,
                     groupId
                 });
@@ -1218,14 +1234,15 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
         else if (tagName === 'path') {
             if (elem.isCirclePreset) {
                 // 直接使用 PPTX 原生 ellipse Preset Shape，避免 custGeom Bezier 曲線造成的鋸齒變形
-                if (elem.gradFillXml) {
-                    // pptxgenjs 不支援漸層填色：先以首色實色佔位，後處理時再替換為 gradFill
+                if (elem.gradFillXml || elem.strokeGradXml) {
+                    // pptxgenjs 不支援漸層：先以首色實色佔位，後處理時再替換為 gradFill
                     const placeholderName = `${finalObjectName}_GRAD_ELLIPSE_${pathCount++}`;
                     shapeOpts.objectName = placeholderName;
-                    shapeOpts.fill = { color: gradientInfo.stops[0].color };
+                    if (elem.gradFillXml) shapeOpts.fill = { color: gradientInfo.stops[0].color };
                     replacements[placeholderName] = {
                         custGeomXml: '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>',
-                        gradFillXml: elem.gradFillXml
+                        gradFillXml: elem.gradFillXml,
+                        strokeGradXml: elem.strokeGradXml
                     };
                 }
                 slide.addShape(pres.ShapeType.ellipse, shapeOpts);
@@ -1239,7 +1256,10 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 slide.addShape(pres.ShapeType.rect, shapeOpts);
                 replacements[placeholderName] = {
                     custGeomXml: elem.custGeomXml,
-                    gradFillXml: elem.gradFillXml || ''
+                    gradFillXml: elem.gradFillXml || '',
+                    strokeGradXml: elem.strokeGradXml || '',
+                    lineCap: stroke !== 'none' && strokeWidth > 0 ? elem.lineCap : '',
+                    lineJoinXml: stroke !== 'none' && strokeWidth > 0 ? elem.lineJoinXml : ''
                 };
                 shapeCount++;
             }

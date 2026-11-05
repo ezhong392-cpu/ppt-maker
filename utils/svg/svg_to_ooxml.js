@@ -424,6 +424,29 @@ function groupShapesInXml(xmlContent, startGroupId = 10000) {
 /**
  * 後處理方法：讀取最終的 PPTX 檔案，將預留的 placeholder Shape 替換為自訂幾何 XML。
  */
+/**
+ * 在圖形 <p:spPr> 的 <a:ln> 內套用描邊漸層、線頭 (cap) 與轉角 (join)
+ * DrawingML 子元素順序：填色 → prstDash → 轉角 → headEnd/tailEnd
+ */
+function applyLineStyle(spXml, { strokeGradXml, lineCap, lineJoinXml }) {
+    if (!strokeGradXml && !lineCap && !lineJoinXml) return spXml;
+    return spXml.replace(/(<p:spPr>(?:(?!<\/p:spPr>)[\s\S])*?)<a:ln\b([^>]*)>([\s\S]*?)<\/a:ln>/, (match, before, attrs, inner) => {
+        if (inner.includes('<a:noFill')) return match;
+        if (strokeGradXml) {
+            inner = inner.replace(/<a:solidFill>[\s\S]*?<\/a:solidFill>/, () => strokeGradXml);
+        }
+        if (lineCap) {
+            attrs = /\bcap="/.test(attrs) ? attrs.replace(/\bcap="[^"]*"/, `cap="${lineCap}"`) : `${attrs} cap="${lineCap}"`;
+        }
+        if (lineJoinXml) {
+            inner = inner.replace(/<a:(?:round|bevel)\/>|<a:miter[^>]*\/>/g, '');
+            const endIdx = inner.search(/<a:(?:headEnd|tailEnd)\b/);
+            inner = endIdx >= 0 ? inner.slice(0, endIdx) + lineJoinXml + inner.slice(endIdx) : inner + lineJoinXml;
+        }
+        return `${before}<a:ln${attrs}>${inner}</a:ln>`;
+    });
+}
+
 async function postProcessPptx(pptxPath, replacements) {
     if (!fs.existsSync(pptxPath)) {
         throw new Error(`PPTX file not found: ${pptxPath}`);
@@ -477,6 +500,11 @@ async function postProcessPptx(pptxPath, replacements) {
                                       // 若無既存 fill，插入在 custGeom 之後
                                       updatedSpXml = updatedSpXml.replace('</a:custGeom>', `</a:custGeom>${gradFillXml}`);
                                   }
+                              }
+
+                              // 3. 描邊：漸層、線頭與轉角（pptxgenjs 無法直接輸出）
+                              if (typeof replacementData === 'object' && replacementData) {
+                                  updatedSpXml = applyLineStyle(updatedSpXml, replacementData);
                               }
                           }
                       }

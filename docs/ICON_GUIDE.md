@@ -20,9 +20,7 @@
 </g>
 ```
 
-**縮放的限制**：`scale()` 群組裡的**描邊寬度不會跟著放大**，`stroke-linecap="round"` 也不會保留。所以：
-- 圖示裡的線條優先用**填色形狀**畫（細長的 `<rect rx="...">`、`<polygon>`），不要用 `stroke`。
-- 一定要用描邊時，不要用 `scale()`，直接用最終尺寸的座標繪製。
+`scale()` 會同時放大形狀與描邊寬度，`stroke-linecap="round"`、`stroke-linejoin="round"` 也會保留，線條風格的圖示可以直接用描邊繪製。
 
 ---
 
