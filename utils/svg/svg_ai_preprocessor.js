@@ -31,7 +31,7 @@ const FORBIDDEN_TAGS = {
 // 不會報錯、但轉換結果與 SVG 預覽不同的寫法（見 docs/SVG_SAFE_SUBSET.md「已知限制」）
 const KNOWN_LIMITS = [
     { regex: /gradientTransform\s*=/i, message: 'gradientTransform 會被忽略，漸層不會旋轉或縮放' },
-    { regex: /gradientUnits\s*=\s*["']userSpaceOnUse["']/i, message: 'gradientUnits="userSpaceOnUse" 會被忽略，漸層停駐點位置可能跑掉' },
+    { regex: /<linearGradient[^>]*gradientUnits\s*=\s*["']userSpaceOnUse["']/i, message: '線性漸層的 gradientUnits="userSpaceOnUse" 會被忽略，漸層停駐點位置可能跑掉' },
     { regex: /stroke\s*=\s*["']url\(/i, message: '描邊漸層只會取第一個顏色' },
     { regex: /<style[\s>]/i, message: '<style> 與 class 樣式可能無法完整轉換，建議直接寫在元素屬性上' }
 ];

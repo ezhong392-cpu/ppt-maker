@@ -549,14 +549,38 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     
                     let angle = 90;
                     let typeGradient = 'linear';
+                    let focus = null;
                     const isRadial = gradEl.tagName.toLowerCase() === 'radialgradient';
                     if (isRadial) {
                         typeGradient = 'radial';
-                        // PPT 的 circle 漸層延伸到外框角落（半徑 = 外框半寬 × √2），
-                        // SVG 則在外框邊緣結束；縮放 offset 讓兩者在形狀邊緣收在同一個顏色
-                        stops.forEach(st => { st.offset *= Math.SQRT1_2; });
+                        // 將 cx/cy/r/fx/fy 換算為外框比例座標（0~1）；userSpaceOnUse 以元素外框換算
+                        const userSpace = gradEl.getAttribute('gradientUnits') === 'userSpaceOnUse';
+                        let bbox = { x: 0, y: 0, width: 1, height: 1 };
+                        if (userSpace) { try { bbox = node.getBBox(); } catch (e) {} }
+                        const frac = (name, def, origin, size) => {
+                            const raw = gradEl.getAttribute(name);
+                            const v = parseFloat(raw);
+                            if (raw === null || isNaN(v)) return def;
+                            if (raw.trim().endsWith('%')) return v / 100;
+                            return userSpace ? (v - origin) / (size || 1) : v;
+                        };
+                        const clamp01 = v => Math.min(1, Math.max(0, v));
+                        const cx = frac('cx', 0.5, bbox.x, bbox.width);
+                        const cy = frac('cy', 0.5, bbox.y, bbox.height);
+                        const r = frac('r', 0.5, 0, userSpace ? (bbox.width + bbox.height) / 2 : 1);
+                        // PPT 只有一個中心點，以焦點（亮點位置）為準
+                        focus = { x: clamp01(frac('fx', cx, bbox.x, bbox.width)), y: clamp01(frac('fy', cy, bbox.y, bbox.height)) };
+
+                        // PPT 的 circle 漸層從中心延伸到最遠的外框角落，SVG 則在半徑 r 結束；
+                        // 縮放 offset 讓兩者在同一個距離收在同一個顏色。
+                        // 焦點偏離圓心時，SVG 在遠側要多走「焦點到圓心」的距離才到邊緣，以遠側為準
+                        const reach = Math.max(...[[0, 0], [1, 0], [0, 1], [1, 1]]
+                            .map(([px, py]) => Math.hypot(px - focus.x, py - focus.y)));
+                        const farEdge = r + Math.hypot(focus.x - cx, focus.y - cy);
+                        const scale = reach > 0 ? farEdge / reach : 1;
+                        stops.forEach(st => { st.offset = Math.min(1, st.offset * scale); });
                         const last = stops[stops.length - 1];
-                        if (last) stops.push({ ...last, offset: 1 });
+                        if (last && last.offset < 1) stops.push({ ...last, offset: 1 });
                     } else if (gradEl.tagName.toLowerCase() === 'lineargradient') {
                         const x1 = parseFloat(gradEl.getAttribute('x1') || '0');
                         const y1 = parseFloat(gradEl.getAttribute('y1') || '0');
@@ -573,6 +597,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     gradientInfo = {
                         typeGradient: typeGradient,
                         angle: angle,
+                        focus: focus,
                         stops: stops
                     };
                     
@@ -970,12 +995,19 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         gradFillXml += `<a:gs pos="${pos}"><a:srgbClr val="${st.color}">${alphaXml}</a:srgbClr></a:gs>`;
                     });
                     gradFillXml += `</a:gsLst>`;
-                    
-                    let angleVal = gradientInfo.angle;
-                    if (isNaN(angleVal) || angleVal === undefined || angleVal === null) angleVal = 90;
-                    const angVal = Math.round(angleVal * 60000);
-                    
-                    gradFillXml += `<a:lin ang="${angVal}" scaled="1"/></a:gradFill>`;
+
+                    if (gradientInfo.typeGradient === 'radial' && gradientInfo.focus) {
+                        // fillToRect 的 l/t/r/b 為中心點距外框四邊的比例，四者相同即為正中央
+                        const { x: fx, y: fy } = gradientInfo.focus;
+                        const pct = v => Math.round(v * 100000);
+                        gradFillXml += `<a:path path="circle"><a:fillToRect l="${pct(fx)}" t="${pct(fy)}" r="${pct(1 - fx)}" b="${pct(1 - fy)}"/></a:path></a:gradFill>`;
+                    } else {
+                        let angleVal = gradientInfo.angle;
+                        if (isNaN(angleVal) || angleVal === undefined || angleVal === null) angleVal = 90;
+                        const angVal = Math.round(angleVal * 60000);
+
+                        gradFillXml += `<a:lin ang="${angVal}" scaled="1"/></a:gradFill>`;
+                    }
                 }
 
                 results.push({

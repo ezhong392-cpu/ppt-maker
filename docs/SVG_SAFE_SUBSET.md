@@ -37,7 +37,9 @@
 
 ## 🟡 已知限制（不會報錯，但轉換結果與 SVG 預覽不同）
 
-1. **漸層方向與中心**：線性漸層只取 `x1/y1/x2/y2` 的方向；放射漸層中心固定在形狀正中央。`gradientTransform`、`gradientUnits="userSpaceOnUse"`、放射漸層的 `cx/cy/r/fx/fy` 會被忽略。
-2. **描邊漸層**：`stroke="url(#...)"` 只會取第一個顏色，變成單色線。
-3. **縮放群組內的描邊**：`scale()` 不會放大 `stroke-width`；`stroke-linecap`、`stroke-linejoin` 不會保留。
-4. **文字漸層**：只支援線性漸層。
+1. **線性漸層**：只取 `x1/y1/x2/y2` 的方向；`gradientUnits="userSpaceOnUse"` 會被忽略。
+2. **放射漸層**：支援 `cx/cy/r/fx/fy` 與 `userSpaceOnUse`。PowerPoint 只有一個中心點，有 `fx/fy` 時以焦點（亮點）為中心；靠近亮點那一側的邊緣顏色會比 SVG 預覽淺一些。
+3. **`gradientTransform`**：會被忽略，漸層不會旋轉或縮放。
+4. **描邊漸層**：`stroke="url(#...)"` 只會取第一個顏色，變成單色線。
+5. **縮放群組內的描邊**：`scale()` 不會放大 `stroke-width`；`stroke-linecap`、`stroke-linejoin` 不會保留。
+6. **文字漸層**：只支援線性漸層。
