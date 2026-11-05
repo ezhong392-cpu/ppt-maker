@@ -6,6 +6,9 @@
 const fs = require('fs');
 const path = require('path');
 
+// SVG 文字未宣告 font-family 時使用的預設字型
+const DEFAULT_FONT = 'Microsoft JhengHei';
+
 /**
  * 將單一 SVG 檔案轉換並掛入投影片
  * @param {object} slide - pptxgenjs slide 物件
@@ -767,6 +770,19 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
                 const textAnchor = node.getAttribute('text-anchor') || style.textAnchor || 'start';
 
+                // 取 SVG 實際宣告的字型（含祖先繼承），未宣告或為通用字族時回傳空字串，交由預設字型處理
+                const declaredFont = (el) => {
+                    const generic = ['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui'];
+                    for (let n = el; n && n.getAttribute; n = n.parentElement) {
+                        const v = n.getAttribute('font-family') || (n.style && n.style.fontFamily);
+                        if (v) {
+                            const first = v.split(',')[0].trim().replace(/^['"]|['"]$/g, '');
+                            return generic.includes(first.toLowerCase()) ? '' : first;
+                        }
+                    }
+                    return '';
+                };
+
                 const resolveTextClr = (val, attrVal) => {
                     const resolved = resolveColor(val, attrVal);
                     if (resolved.hex === 'none') {
@@ -814,6 +830,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                                 textRuns.push({
                                     text: txt,
                                     color: stopColorHex,
+                                    fontFamily: declaredFont(child),
                                     bold: child.getAttribute('font-weight') === 'bold' || childStyle.fontWeight === 'bold' || parseInt(childStyle.fontWeight) >= 700
                                 });
                             }
@@ -832,7 +849,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     textInfo: {
                         content: node.textContent,
                         fontSize: parseFloat(style.fontSize || '16') * fontScale,
-                        fontFamily: style.fontFamily || 'Microsoft JhengHei',
+                        fontFamily: declaredFont(node),
                         fontWeight: style.fontWeight || 'normal',
                         bold: style.fontWeight === 'bold' || parseInt(style.fontWeight) >= 700 || node.getAttribute('font-weight') === '900',
                         color: fill,
@@ -1139,7 +1156,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 w: toInW(boxW), 
                 h: toInH(boxH),
                 fontSize: fontSizePt,
-                fontFace: 'Microsoft JhengHei',
+                fontFace: textInfo.fontFamily || DEFAULT_FONT,
                 bold: textInfo.bold,
                 align: alignVal,
                 margin: 0,
@@ -1154,7 +1171,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     options: {
                         color: run.color,
                         bold: run.bold || textInfo.bold,
-                        fontFace: 'Microsoft JhengHei'
+                        fontFace: run.fontFamily || textInfo.fontFamily || DEFAULT_FONT
                     }
                 }));
                 slide.addText(runs, textOpts);
