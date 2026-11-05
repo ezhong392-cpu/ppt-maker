@@ -1,0 +1,9 @@
+# 文字檔一律以 LF 存放與簽出，避免 Windows 上的 CRLF 轉換警告
+* text=auto eol=lf
+
+# 二進位檔不做任何換行轉換
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pptx binary
+*.potx binary
