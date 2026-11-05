@@ -45,6 +45,7 @@ const SLIDES = {
   <text x="100" y="450" font-family="Georgia, serif" font-size="48" fill="#000000">GeorgiaText</text>
   <g font-family="Courier New"><text x="100" y="600" font-size="48" fill="#000000">InheritedText</text></g>
   <text x="100" y="750" font-family="sans-serif" font-size="48" fill="#000000">GenericText</text>
+  <text x="100" y="900" font-size="48" fill="#000000" fill-opacity="0.06">FadedText</text>
 </svg>`,
     // 第 3 頁：描邊
     slide_3: `${SVG_HEAD}
@@ -144,6 +145,10 @@ async function main() {
     assert.strictEqual(typeface(findShapeWithText(slide2, 'GenericText')), 'Microsoft JhengHei', '通用字族應使用預設字型');
     console.log('✓ 字型');
 
+    assert.ok(findShapeWithText(slide2, 'FadedText').includes('<a:alpha val="6000"/>'), 'fill-opacity 0.06 的文字應輸出 alpha 6000');
+    assert.ok(!findShapeWithText(slide2, 'ArialText').includes('<a:alpha'), '不透明文字不應加 alpha');
+    console.log('✓ 文字透明度');
+
     // ─── 描邊 ───
     const line = sp => (sp.match(/<a:ln\b[^>]*>[\s\S]*?<\/a:ln>/) || [''])[0];
     const lineWidth = sp => parseInt((line(sp).match(/<a:ln w="(\d+)"/) || [])[1], 10);
@@ -202,6 +207,19 @@ async function main() {
     assert.ok(lintWarnings.some(w => w.includes('50px')), '應警告字體階層以外的字級');
     fs.rmSync(lintPath, { recursive: true, force: true });
     console.log('✓ 設計檢查');
+
+    // ─── 版面骨架：每一份都必須通過語法與設計檢查 ───
+    const layoutPath = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-layouts-'));
+    const layoutFiles = fs.readdirSync(path.join(__dirname, 'layouts')).filter(f => f.endsWith('.svg'));
+    for (const file of layoutFiles) {
+        await engine.addSlideFromLayout(layoutPath, file);
+    }
+    const layoutResults = await engine.lintProject(layoutPath);
+    layoutResults.forEach((r, i) => {
+        assert.deepStrictEqual([...r.errors, ...r.warnings], [], `版面骨架 ${layoutFiles[i]} 不應有任何錯誤或警告`);
+    });
+    fs.rmSync(layoutPath, { recursive: true, force: true });
+    console.log(`✓ 版面骨架（${layoutFiles.length} 份）`);
 
     console.log('🎉 所有編譯回歸測試順利通過！');
 }

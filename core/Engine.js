@@ -184,6 +184,37 @@ class Engine {
         return { source: latest.filename, archetypes: latest.archetypes, wireframe0: outPath, overwritten: !exists };
     }
 
+    /**
+     * 把 layouts/ 的版面骨架複製成 slides/slide_n.svg
+     * @param {string} layout - 頁面類型代號或檔名，例如 "F"、"F_cover"、"cover"
+     * @param {number} [pageNumber] - 頁碼，省略時接在現有最後一頁之後；該頁已存在時不覆蓋
+     * @returns {Promise<string>} 新投影片的路徑
+     */
+    async addSlideFromLayout(projectPath, layout, pageNumber) {
+        await this.init(projectPath);
+        const layoutsDir = path.join(__dirname, '..', 'layouts');
+        const available = fs.readdirSync(layoutsDir).filter(f => f.endsWith('.svg'));
+        const key = String(layout || '').toLowerCase().replace(/\.svg$/, '');
+        const file = available.find(f => {
+            const name = f.toLowerCase().replace(/\.svg$/, '');
+            return name === key || name.split('_')[0] === key || name.split('_').slice(1).join('_') === key;
+        });
+        if (!file) {
+            throw new Error(`找不到版面骨架「${layout}」，可用的有：${available.map(f => f.replace('.svg', '')).join('、')}`);
+        }
+
+        const existing = this.findSlideSvgs(this.projectPath)
+            .filter(f => path.dirname(f) === this.slidesDir)
+            .map(f => parseInt(path.basename(f).match(/\d+/)?.[0] || '0', 10));
+        const n = pageNumber || (existing.length ? Math.max(...existing) + 1 : 1);
+        const target = path.join(this.slidesDir, `slide_${n}.svg`);
+        if (fs.existsSync(target)) {
+            throw new Error(`${target} 已存在，不覆蓋；請指定其他頁碼`);
+        }
+        fs.copyFileSync(path.join(layoutsDir, file), target);
+        return target;
+    }
+
     _findWireframe0() {
         return this.findWireframeSvgs(this.projectPath)
             .find(f => /^wireframe_0+\.svg$/i.test(path.basename(f))) || null;

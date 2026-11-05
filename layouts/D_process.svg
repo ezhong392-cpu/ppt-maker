@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <!-- [D] 流程 / 步驟骨架：4 步水平排列。3 步時節點 x 改 460 / 960 / 1460，連接線 x1=460 x2=1460 -->
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+  <!-- 頁面標題 10 字內、副標 30 字內 -->
+  <text x="160" y="200" font-size="72" font-weight="bold" fill="#0F172A">頁面標題</text>
+  <text x="160" y="270" font-size="36" fill="#475569">一句話說明這個流程的目的</text>
+
+  <!-- 連接線 -->
+  <line x1="360" y1="560" x2="1560" y2="560" stroke="#E2E8F0" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- 每個步驟：節點序號 → 步驟名稱 9 字內 → 說明每行 14 字內、最多 2 行 -->
+  <circle cx="360" cy="560" r="56" fill="#2563EB"/>
+  <text x="360" y="577" font-family="Arial" font-size="48" font-weight="bold" fill="#FFFFFF" text-anchor="middle">1</text>
+  <text x="360" y="700" font-size="36" font-weight="bold" fill="#0F172A" text-anchor="middle">步驟一</text>
+  <text x="360" y="750" font-size="24" fill="#475569" text-anchor="middle">第一行說明</text>
+  <text x="360" y="786" font-size="24" fill="#475569" text-anchor="middle">第二行說明</text>
+
+  <circle cx="760" cy="560" r="56" fill="#2563EB"/>
+  <text x="760" y="577" font-family="Arial" font-size="48" font-weight="bold" fill="#FFFFFF" text-anchor="middle">2</text>
+  <text x="760" y="700" font-size="36" font-weight="bold" fill="#0F172A" text-anchor="middle">步驟二</text>
+  <text x="760" y="750" font-size="24" fill="#475569" text-anchor="middle">第一行說明</text>
+  <text x="760" y="786" font-size="24" fill="#475569" text-anchor="middle">第二行說明</text>
+
+  <circle cx="1160" cy="560" r="56" fill="#2563EB"/>
+  <text x="1160" y="577" font-family="Arial" font-size="48" font-weight="bold" fill="#FFFFFF" text-anchor="middle">3</text>
+  <text x="1160" y="700" font-size="36" font-weight="bold" fill="#0F172A" text-anchor="middle">步驟三</text>
+  <text x="1160" y="750" font-size="24" fill="#475569" text-anchor="middle">第一行說明</text>
+  <text x="1160" y="786" font-size="24" fill="#475569" text-anchor="middle">第二行說明</text>
+
+  <circle cx="1560" cy="560" r="56" fill="#2563EB"/>
+  <text x="1560" y="577" font-family="Arial" font-size="48" font-weight="bold" fill="#FFFFFF" text-anchor="middle">4</text>
+  <text x="1560" y="700" font-size="36" font-weight="bold" fill="#0F172A" text-anchor="middle">步驟四</text>
+  <text x="1560" y="750" font-size="24" fill="#475569" text-anchor="middle">第一行說明</text>
+  <text x="1560" y="786" font-size="24" fill="#475569" text-anchor="middle">第二行說明</text>
+</svg>

@@ -15,6 +15,7 @@ const COLOR_ROLES = [
 
 // 字體階層（對應 docs/DESIGN_GUIDE.md 的字級表）
 const TYPE_SCALE = [
+    { role: '封面主標', size: 140, bold: true, major: true, sample: '封面 Aa' },
     { role: '頁面標題', size: 72, bold: true, major: true },
     { role: '小標', size: 48, bold: true, major: true },
     { role: '內文', size: 36, bold: false, major: false },
@@ -53,35 +54,35 @@ function buildWireframe0Svg(archetypes, sourceName = '') {
     parts.push(`<rect width="1920" height="1080" fill="${bg}"/>`);
     parts.push(`<text x="160" y="140" font-family="${esc(majorStack)}" font-size="48" font-weight="bold" fill="${text}">全域規格（wireframe_0）</text>`);
     if (sourceName) {
-        parts.push(`<text x="160" y="190" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">${esc(`由範本 ${sourceName} 產生`)}</text>`);
+        parts.push(`<text x="160" y="175" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">${esc(`由範本 ${sourceName} 產生`)}</text>`);
     }
 
     // 色票
-    parts.push(`<text x="160" y="270" font-family="${esc(majorStack)}" font-size="36" font-weight="bold" fill="${text}">色票</text>`);
+    parts.push(`<text x="160" y="250" font-family="${esc(majorStack)}" font-size="36" font-weight="bold" fill="${text}">色票</text>`);
     COLOR_ROLES.filter(([key]) => c(key)).forEach(([key, role], i) => {
         const x = 160 + i * 160;
-        parts.push(`<rect x="${x}" y="300" width="140" height="100" rx="12" fill="${c(key)}" stroke="${subtle}" stroke-width="2"/>`);
-        parts.push(`<text x="${x}" y="440" font-family="${esc(minorStack)}" font-size="24" fill="${text}">${esc(role)}</text>`);
-        parts.push(`<text x="${x}" y="472" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">${c(key)}</text>`);
+        parts.push(`<rect x="${x}" y="280" width="140" height="90" rx="12" fill="${c(key)}" stroke="${subtle}" stroke-width="2"/>`);
+        parts.push(`<text x="${x}" y="405" font-family="${esc(minorStack)}" font-size="24" fill="${text}">${esc(role)}</text>`);
+        parts.push(`<text x="${x}" y="437" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">${c(key)}</text>`);
     });
 
     // 字體階層
-    parts.push(`<text x="160" y="570" font-family="${esc(majorStack)}" font-size="36" font-weight="bold" fill="${text}">字體階層</text>`);
-    let y = 660;
+    parts.push(`<text x="160" y="515" font-family="${esc(majorStack)}" font-size="36" font-weight="bold" fill="${text}">字體階層</text>`);
+    let y = 700;
     TYPE_SCALE.forEach(t => {
         const stack = t.major ? majorStack : minorStack;
-        parts.push(`<text x="160" y="${y}" font-family="${esc(stack)}" font-size="${t.size}"${t.bold ? ' font-weight="bold"' : ''} fill="${text}">${esc(t.role)} Aa</text>`);
-        parts.push(`<text x="620" y="${y}" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">${esc(`[ ${t.role} // ${t.size}px${t.bold ? ' Bold' : ''} // ${stack.split(', ')[0]} ]`)}</text>`);
-        y += Math.round(t.size * 1.5);
+        parts.push(`<text x="160" y="${y}" font-family="${esc(stack)}" font-size="${t.size}"${t.bold ? ' font-weight="bold"' : ''} fill="${text}">${esc(t.sample || `${t.role} Aa`)}</text>`);
+        parts.push(`<text x="700" y="${y}" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">${esc(`[ ${t.role} // ${t.size}px${t.bold ? ' Bold' : ''} // ${stack.split(', ')[0]} ]`)}</text>`);
+        y += Math.round(t.size * 0.5 + 45);
     });
 
     // 元件樣式與大綱
-    parts.push(`<rect x="1240" y="540" width="520" height="180" rx="16" fill="${card}"/>`);
-    parts.push(`<text x="1280" y="610" font-family="${esc(majorStack)}" font-size="36" font-weight="bold" fill="${text}">卡片</text>`);
-    parts.push(`<text x="1280" y="670" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">[ 卡片 // 圓角 16 // ${card} ]</text>`);
-    parts.push(`<rect x="1240" y="760" width="200" height="56" rx="28" fill="${accent}"/>`);
-    parts.push(`<text x="1280" y="797" font-family="${esc(minorStack)}" font-size="24" font-weight="bold" fill="${bg}">徽章</text>`);
-    parts.push(`<text x="1240" y="880" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">[ 大綱：由 AI 依簡報內容補上 ]</text>`);
+    parts.push(`<rect x="1300" y="540" width="460" height="180" rx="16" fill="${card}"/>`);
+    parts.push(`<text x="1340" y="610" font-family="${esc(majorStack)}" font-size="36" font-weight="bold" fill="${text}">卡片</text>`);
+    parts.push(`<text x="1340" y="670" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">[ 卡片 // 圓角 16 // ${card} ]</text>`);
+    parts.push(`<rect x="1300" y="760" width="200" height="56" rx="28" fill="${accent}"/>`);
+    parts.push(`<text x="1340" y="797" font-family="${esc(minorStack)}" font-size="24" font-weight="bold" fill="${bg}">徽章</text>`);
+    parts.push(`<text x="1300" y="880" font-family="${esc(minorStack)}" font-size="24" fill="${subtle}">[ 大綱：由 AI 依簡報內容補上 ]</text>`);
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">\n  ${parts.join('\n  ')}\n</svg>\n`;
 }

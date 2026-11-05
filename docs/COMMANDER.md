@@ -29,7 +29,7 @@
 1. 使用者確認線框稿後，嚴格遵循 `wireframes/wireframe_{n}.svg` 的座標與格局，以及 `wireframe_0.svg` 的色票與字體，在 `slides/` 產出正式完稿：
    - `slides/slide_1.svg`、`slides/slide_2.svg` ...（1920x1080）
 2. 填入精緻向量圖元、真實文案、克制配色與 1.5 倍行距：
-   - 版面依該頁類型照 `docs/PAGE_PATTERNS.md` 配置。
+   - 版面依該頁類型照 `docs/PAGE_PATTERNS.md` 配置；建議先用 `node engine.js --add-slide "<專案絕對路徑>" <類型代號>` 複製對應骨架再替換內容。
    - 需要圖示時依 `docs/ICON_GUIDE.md` 繪製，直接畫在 slide SVG 內。
    - 語法限制見 `docs/SVG_SAFE_SUBSET.md`。
    - 每頁畫完依 `docs/DESIGN_GUIDE.md` 的「完稿自我檢查」逐項確認。

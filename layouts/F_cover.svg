@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <!-- [F] 封面 / 章節頁骨架。顏色換成 wireframe_0 的對應角色，文字換成實際內容 -->
+  <defs>
+    <radialGradient id="glow" cx="1" cy="1" r="0.9"><stop offset="0" stop-color="#2563EB" stop-opacity="0.28"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
+  </defs>
+  <!-- 背景 -->
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+  <rect width="1920" height="1080" fill="url(#glow)"/>
+  <!-- 背景錨點字：與主題相關的年份或英文單字，4 字內（裝飾用，不檢查字級） -->
+  <text x="1080" y="820" font-family="Arial" font-size="360" font-weight="bold" fill="#2563EB" fill-opacity="0.06" data-lint-ignore="">2027</text>
+  <!-- 標籤徽章：8 字內 -->
+  <rect x="160" y="300" width="220" height="52" rx="26" fill="#2563EB"/>
+  <text x="190" y="336" font-size="24" font-weight="bold" fill="#FFFFFF">標籤文字</text>
+  <!-- 主標題（封面主標 140px）：6 字內；太長時拆成兩行，第二行 y=660 -->
+  <text x="160" y="500" font-size="140" font-weight="bold" fill="#0F172A">簡報主標題</text>
+  <!-- 強調線 -->
+  <rect x="164" y="550" width="160" height="8" rx="4" fill="#2563EB"/>
+  <!-- 副標（內文 36px）：24 字內 -->
+  <text x="160" y="630" font-size="36" fill="#475569">一句話說明這份簡報要解決的問題</text>
+  <!-- 講者與日期（註解 24px） -->
+  <text x="160" y="920" font-size="24" fill="#475569">講者姓名 · 2027.01.01 · 地點</text>
+</svg>

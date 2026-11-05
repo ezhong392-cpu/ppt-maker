@@ -5,6 +5,7 @@
  * 使用方式:
  *   node engine.js --preview [projectPath]
  *   node engine.js --lint [projectPath]
+ *   node engine.js --add-slide [projectPath] [layout] [pageNumber]
  *   node engine.js --compile [projectPath]
  *   node engine.js --validate [projectPath]
  *   node engine.js --xml-health-check [projectPath] [outputFileName]
@@ -34,6 +35,7 @@ if (require.main === module) {
         console.log('使用方式:');
         console.log('  node engine.js --preview [projectPath]');
         console.log('  node engine.js --lint [projectPath]');
+        console.log('  node engine.js --add-slide [projectPath] [layout] [pageNumber]');
         console.log('  node engine.js --compile [projectPath] [outputFileName]');
         console.log('  node engine.js --validate [projectPath]');
         console.log('  node engine.js --xml-health-check [projectPath] [outputFileName]');
@@ -93,6 +95,11 @@ if (require.main === module) {
             } else if (cmd === '--lint') {
                 const results = await _engine.lintProject(path.resolve(target));
                 if (printLintReport(results) > 0) process.exit(1);
+
+            } else if (cmd === '--add-slide') {
+                const pageNumber = args[3] ? parseInt(args[3], 10) : undefined;
+                const created = await _engine.addSlideFromLayout(path.resolve(target), args[2], pageNumber);
+                console.log(`✅ 已建立 ${created}，接著把文字與顏色換成實際內容`);
 
             } else if (cmd === '--compile') {
                 const projectPath = path.resolve(target);

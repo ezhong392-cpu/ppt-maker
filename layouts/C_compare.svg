@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <!-- [C] 對比 / 前後骨架：左 45% 痛點、右 55% 解法 -->
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+  <rect x="0" y="0" width="860" height="1080" fill="#F1F5F9"/>
+
+  <!-- 左側：現況 / 痛點。小標 8 字內，項目各 14 字內、最多 3 項 -->
+  <text x="160" y="240" font-family="Arial" font-size="24" font-weight="bold" fill="#475569">BEFORE</text>
+  <text x="160" y="330" font-size="48" font-weight="bold" fill="#475569">現況痛點</text>
+  <rect x="160" y="420" width="8" height="40" rx="4" fill="#94A3B8"/>
+  <text x="196" y="452" font-size="36" fill="#475569">第一個痛點</text>
+  <rect x="160" y="510" width="8" height="40" rx="4" fill="#94A3B8"/>
+  <text x="196" y="542" font-size="36" fill="#475569">第二個痛點</text>
+  <rect x="160" y="600" width="8" height="40" rx="4" fill="#94A3B8"/>
+  <text x="196" y="632" font-size="36" fill="#475569">第三個痛點</text>
+
+  <!-- 中間箭頭 -->
+  <circle cx="860" cy="540" r="48" fill="#2563EB"/>
+  <polygon points="848,516 876,540 848,564" fill="#FFFFFF"/>
+
+  <!-- 右側：解法。標題比左側大一級（72px），8 字內；項目各 18 字內、最多 3 項 -->
+  <text x="1000" y="240" font-family="Arial" font-size="24" font-weight="bold" fill="#2563EB">AFTER</text>
+  <text x="1000" y="350" font-size="72" font-weight="bold" fill="#0F172A">解決方案</text>
+  <rect x="1000" y="440" width="8" height="40" rx="4" fill="#2563EB"/>
+  <text x="1036" y="472" font-size="36" fill="#0F172A">第一個改善</text>
+  <rect x="1000" y="530" width="8" height="40" rx="4" fill="#2563EB"/>
+  <text x="1036" y="562" font-size="36" fill="#0F172A">第二個改善</text>
+  <rect x="1000" y="620" width="8" height="40" rx="4" fill="#2563EB"/>
+  <text x="1036" y="652" font-size="36" fill="#0F172A">第三個改善</text>
+</svg>
