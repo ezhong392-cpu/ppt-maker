@@ -29,6 +29,7 @@
 
 ```text
 {ProjectRoot}/
+├── templates/      ← （選用）公司或品牌的 PPTX 範本，AI 會沿用它的配色與字型
 ├── wireframes/     ← 線框稿
 ├── slides/         ← 正式設計稿
 ├── user_images/    ← （選用）您要放進簡報的照片

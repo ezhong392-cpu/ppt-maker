@@ -6,8 +6,11 @@
 
 ## 🚦 三大執行步驟（不可跳步，必守停頓點）
 
+### 📌 Step 0（選用）：分析使用者提供的範本
+使用者有提供 PPTX 範本時，依 `docs/TEMPLATE_DNA.md` 執行 `node engine.js --analyze-template`，由範本自動產生 `wireframes/wireframe_0.svg` 的色票與字型；沒有範本就直接進入 Step 1。
+
 ### 📌 Step 1：繪製線框稿（Wireframe Phase）
-1. 先建立 `wireframes/wireframe_0.svg`（全域規格頁，1920x1080），定義整份簡報共用的：
+1. 先建立 `wireframes/wireframe_0.svg`（全域規格頁，1920x1080；Step 0 已產生時只需補上大綱），定義整份簡報共用的：
    - **色票**（背景、容器、文字、強調色的 Hex）。
    - **字體階層**（標題 / 副標 / 內文 / 註解的字型與字級 px）。
    - **元件樣式**（卡片、徽章、按鈕等的圓角、邊線、填色範例）。
@@ -51,6 +54,8 @@
 ## 📁 多頁簡報標準目錄結構
 ```text
 {專案根目錄}/
+├── templates/               ← [Step 0，選用] 使用者提供的 PPTX 範本
+├── template_dna/            ← [Step 0，選用] --analyze-template 產出的範本 DNA
 ├── wireframes/              ← [Step 1] wireframe_0.svg（全域規格）+ wireframe_1.svg ~ wireframe_n.svg
 ├── slides/                  ← [Step 2] 正式稿目錄 (slide_1.svg ~ slide_n.svg)
 ├── user_images/             ← （選用）使用者提供的實際照片，只讀不寫

@@ -9,7 +9,7 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
 
 ---
 
-## 🚦 必須遵守的 5 份核心指南（各司其職）
+## 🚦 必須遵守的核心指南（各司其職）
 
 1. **`docs/COMMANDER.md`（流程法典）**：
    - 定義 3 步工作流：`wireframes/` 線框稿 $\to$ `slides/` 設計稿 $\to$ 一鍵編譯。
@@ -22,6 +22,8 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
    - 定義編譯器標籤白名單、絕對禁令（嚴禁 filter/mask）與已知轉換限制。
 5. **`docs/ICON_GUIDE.md`（圖示指南）**：
    - 頁面需要圖示時使用。圖示一律直接畫在 slide SVG 內，不另存檔案。
+6. **`docs/TEMPLATE_DNA.md`（範本 DNA，選用）**：
+   - 使用者提供 PPTX 範本時使用，由範本自動產生 `wireframe_0.svg` 的色票與字型。
 
 ---
 
@@ -29,6 +31,8 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
 
 ```text
 {專案根目錄}/
+├── templates/              ← [Step 0，選用] 使用者提供的 PPTX 範本
+├── template_dna/           ← [Step 0，選用] 範本分析結果
 ├── wireframes/
 │   ├── wireframe_0.svg     ← [Step 1] 全域規格：色票、字體階層、元件樣式、整份大綱
 │   ├── wireframe_1.svg     ← [Step 1] 第 1 頁佈局線框
@@ -43,6 +47,10 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
     └── audits/slide_1.png  ← 真實渲染品質審查截圖
 ```
 
+- **範本分析指令**（選用，使用者有提供範本時）：
+  ```bash
+  node engine.js --analyze-template "<專案絕對路徑>"
+  ```
 - **預覽指令**（停頓點前，把線框稿與設計稿渲染成圖片，並執行設計檢查）：
   ```bash
   node engine.js --preview "<專案絕對路徑>"
@@ -59,4 +67,4 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
 
 1. **禁止使用 AI 圖像生成工具**：所有圖示與幾何一律手寫向量 SVG，不使用任何點陣圖生成功能。
 2. **禁止使用未支援的 SVG 語法**：嚴禁 `<filter>`、`<mask>`、`<clipPath>`、`<pattern>`、`<foreignObject>`，確保 100% 原生可編輯轉換。
-3. **禁止修改使用者素材**：`user_images/` 內的檔案只讀不寫。
+3. **禁止修改使用者素材**：`user_images/`、`templates/` 內的檔案只讀不寫。

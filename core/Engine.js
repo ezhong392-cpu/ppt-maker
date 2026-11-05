@@ -157,6 +157,33 @@ class Engine {
         }
     }
 
+    /**
+     * 分析 templates/ 內的範本 PPTX，並把主題色票與字型畫成 wireframes/wireframe_0.svg
+     * wireframe_0.svg 已存在時不覆蓋，改存到 template_dna/wireframe_0_from_template.svg
+     * @returns {Promise<{source, archetypes, wireframe0, overwritten}|null>} 沒有範本時回傳 null
+     */
+    async analyzeTemplate(projectPath) {
+        await this.init(projectPath);
+        const { analyzeTemplates } = require('../utils/template/analyze_template');
+        const { buildWireframe0Svg } = require('../utils/template/wireframe0_generator');
+
+        const { outDir, aestheticArchetypes } = await analyzeTemplates(this.projectPath);
+        // 有多份範本時，以最近修改的那一份為準
+        const templatesDir = path.join(this.projectPath, 'templates');
+        const mtime = name => {
+            try { return fs.statSync(path.join(templatesDir, name)).mtimeMs; } catch (e) { return 0; }
+        };
+        const latest = [...aestheticArchetypes].sort((a, b) => mtime(b.filename) - mtime(a.filename))[0];
+        if (!latest) return null;
+
+        const svg = buildWireframe0Svg(latest.archetypes, latest.filename);
+        const target = path.join(this.wireframesDir, 'wireframe_0.svg');
+        const exists = fs.existsSync(target);
+        const outPath = exists ? path.join(outDir, 'wireframe_0_from_template.svg') : target;
+        fs.writeFileSync(outPath, svg, 'utf8');
+        return { source: latest.filename, archetypes: latest.archetypes, wireframe0: outPath, overwritten: !exists };
+    }
+
     _findWireframe0() {
         return this.findWireframeSvgs(this.projectPath)
             .find(f => /^wireframe_0+\.svg$/i.test(path.basename(f))) || null;

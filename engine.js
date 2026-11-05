@@ -10,7 +10,7 @@
  *   node engine.js --xml-health-check [projectPath] [outputFileName]
  *   node engine.js --auto-patch [projectPath] [outputFileName]
  *   node engine.js --screenshot-template [projectPath]
- *   node engine.js --print-scale [projectPath]
+ *   node engine.js --analyze-template [projectPath]
  *   node engine.js --list-user-images [projectPath]
  */
 
@@ -39,57 +39,43 @@ if (require.main === module) {
         console.log('  node engine.js --xml-health-check [projectPath] [outputFileName]');
         console.log('  node engine.js --auto-patch [projectPath] [outputFileName]');
         console.log('  node engine.js --screenshot-template [projectPath]');
-        console.log('  node engine.js --print-scale [projectPath]');
+        console.log('  node engine.js --analyze-template [projectPath]');
         console.log('  node engine.js --list-user-images [projectPath]');
         process.exit(1);
     }
 
     (async () => {
         try {
-            if (cmd === '--screenshot-template') {
-                const projectPath = path.resolve(target);
-                await _engine.init(projectPath);
-                const searchDirs = [
-                    path.join(projectPath, 'scratch/template_dna/source.pptx'),
-                    path.join(projectPath, 'templates')
-                ];
-                let templatePath = null;
-                for (const c of searchDirs) {
-                    if (!fs.existsSync(c)) continue;
-                    templatePath = fs.statSync(c).isDirectory()
-                        ? fs.readdirSync(c).filter(f => f.endsWith('.pptx')).map(f => path.join(c, f))[0]
-                        : c;
-                    if (templatePath) break;
-                }
-                if (!templatePath) {
-                    console.error('找不到範本 PPTX，請放置於 scratch/template_dna/source.pptx');
+            if (cmd === '--analyze-template') {
+                const result = await _engine.analyzeTemplate(path.resolve(target));
+                if (!result) {
+                    console.error(`❌ 找不到範本，請把 PPTX 放在 ${path.join(path.resolve(target), 'templates')}`);
                     process.exit(1);
                 }
-                const screenshotDir = path.join(projectPath, 'scratch/template_dna/screenshots');
+                const { colors, fonts } = result.archetypes;
+                console.log(`🧬 範本：${result.source}`);
+                console.log(`   色票：${Object.entries(colors).filter(([k]) => /^(dk|lt|accent)/.test(k)).map(([k, v]) => `${k} ${v}`).join('、')}`);
+                console.log(`   字型：標題 ${fonts.majorEa || fonts.major}、內文 ${fonts.minorEa || fonts.minor}`);
+                console.log(result.overwritten === false
+                    ? `⚠️ wireframes/wireframe_0.svg 已存在，未覆蓋；範本規格頁另存為 ${result.wireframe0}`
+                    : `✅ 已產生 ${result.wireframe0}`);
+                process.exit(0);
+
+            } else if (cmd === '--screenshot-template') {
+                const projectPath = path.resolve(target);
+                await _engine.init(projectPath);
+                const templatesDir = path.join(projectPath, 'templates');
+                const templatePath = fs.existsSync(templatesDir)
+                    ? fs.readdirSync(templatesDir).filter(f => f.endsWith('.pptx') && !f.startsWith('~$')).map(f => path.join(templatesDir, f))[0]
+                    : null;
+                if (!templatePath) {
+                    console.error(`找不到範本 PPTX，請放置於 ${templatesDir}`);
+                    process.exit(1);
+                }
+                const screenshotDir = path.join(projectPath, 'template_dna', 'screenshots');
                 const files = await _engine._screenshotPptxWithLibreOffice(templatePath, screenshotDir);
                 console.log(`✅ 範本截圖完成，共 ${files.length} 頁`);
                 files.forEach(f => console.log(`  - ${f}`));
-                process.exit(0);
-
-            } else if (cmd === '--print-scale') {
-                const projectPath = path.resolve(target);
-                const BlueprintManager = require('./core/BlueprintManager');
-                const templateDim = BlueprintManager.getDimensions(projectPath);
-                let inch_h = 7.5, px_h = 1080;
-                if (templateDim) {
-                    inch_h = parseFloat((templateDim.h / 914400).toFixed(4));
-                    px_h = Math.round(1920 / (templateDim.w / templateDim.h));
-                }
-                const toPt = px => Math.round(px * inch_h * 72 / px_h);
-                const params = {
-                    template_inch_h: inch_h, virtual_px_h: px_h,
-                    px_floor: { TITLE: 72, SUBTITLE: 56, BODY: 48, CAPTION: 40 },
-                    pt_result: { "72px(TITLE)": toPt(72)+"pt", "56px(SUBTITLE)": toPt(56)+"pt", "48px(BODY)": toPt(48)+"pt", "40px(CAPTION)": toPt(40)+"pt" }
-                };
-                const outPath = path.join(projectPath, 'scratch/template_dna/scale_params.json');
-                fs.mkdirSync(path.dirname(outPath), { recursive: true });
-                fs.writeFileSync(outPath, JSON.stringify(params, null, 2));
-                console.log(JSON.stringify(params, null, 2));
                 process.exit(0);
 
             } else if (cmd === '--list-user-images') {

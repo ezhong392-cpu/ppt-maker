@@ -351,9 +351,13 @@ async function extractThemeArchetypes(zip) {
                 const latin = fontNode && fontNode.latin && fontNode.latin[0];
                 return latin && latin.$ && latin.$.typeface;
             };
+            // 東亞字型：<a:ea> 為空時（Office 內建主題常見），改取繁體中文 script="Hant" 的字型
             const getEaFont = (fontNode) => {
                 const ea = fontNode && fontNode.ea && fontNode.ea[0];
-                return ea && ea.$ && ea.$.typeface;
+                const eaFace = ea && ea.$ && ea.$.typeface;
+                if (eaFace) return eaFace;
+                const hant = (fontNode && fontNode.font || []).find(f => f.$ && f.$.script === 'Hant');
+                return (hant && hant.$.typeface) || '';
             };
             if (fontScheme.majorFont && fontScheme.majorFont[0]) {
                 fonts.major = getLatinFont(fontScheme.majorFont[0]) || fonts.major;
@@ -506,7 +510,7 @@ async function analyzePptx(file_path, scratchDir) {
                             
                             const imgBuffer = await mediaFile.async('nodebuffer');
                             fs.writeFileSync(outImgPath, imgBuffer);
-                            extractedImagePath = `scratch/template_dna/extracted_images/${outImgName}`;
+                            extractedImagePath = `template_dna/extracted_images/${outImgName}`;
                             
                             // 更新 shape 記錄
                             shape.fill.extracted_image_path = extractedImagePath;
@@ -585,13 +589,14 @@ async function analyzePptx(file_path, scratchDir) {
     }
 }
 
-// 主執行邏輯
-async function main() {
-    const args = process.argv.slice(2);
-    const projectRoot = args[0] || process.cwd();
-    
+/**
+ * 分析 {projectRoot}/templates/*.pptx，把範本 DNA 寫到 {projectRoot}/template_dna/
+ * 已分析過且未變更的範本會略過（以 SHA-256 判斷）
+ * @returns {{ outDir: string, layoutDb: object[], aestheticArchetypes: object[] }}
+ */
+async function analyzeTemplates(projectRoot) {
     const templatesDir = path.join(projectRoot, 'templates');
-    const scratchDir = path.join(projectRoot, 'scratch', 'template_dna');
+    const scratchDir = path.join(projectRoot, 'template_dna');
     const extractedImagesDir = path.join(scratchDir, 'extracted_images');
     
     // 確保 templates 目錄存在，若不存在則建立
@@ -600,7 +605,6 @@ async function main() {
         console.log(`[analyze_template] 已建立範本輸入資料夾: ${templatesDir}`);
     }
     
-    // 確保 scratch 目錄存在
     if (!fs.existsSync(scratchDir)) {
         fs.mkdirSync(scratchDir, { recursive: true });
     }
@@ -630,8 +634,8 @@ async function main() {
     const files = fs.readdirSync(templatesDir).filter(f => f.endsWith('.pptx') && !f.startsWith('~$'));
     
     if (files.length === 0) {
-        console.log(`ℹ️ [analyze_template] templates 資料夾中沒有發現 any PPTX 範本檔案。`);
-        return;
+        console.log(`ℹ️ [analyze_template] templates 資料夾中沒有發現任何 PPTX 範本檔案。`);
+        return { outDir: scratchDir, layoutDb, aestheticArchetypes };
     }
     
     let updated = false;
@@ -691,7 +695,7 @@ async function main() {
         }
     }
     
-    // 若有更新，將結果寫回專案內 scratch 目錄下
+    // 若有更新，將結果寫回專案內 template_dna 目錄下
     if (updated) {
         fs.writeFileSync(ingestedLogPath, JSON.stringify(ingestedLog, null, 4), 'utf8');
         fs.writeFileSync(layoutDbPath, JSON.stringify(layoutDb, null, 4), 'utf8');
@@ -700,11 +704,14 @@ async function main() {
     } else {
         console.log(`ℹ️ [analyze_template] 所有範本皆無變更，無須寫入。`);
     }
+    return { outDir: scratchDir, layoutDb, aestheticArchetypes };
 }
 
 if (require.main === module) {
-    main().catch(err => {
+    analyzeTemplates(process.argv[2] || process.cwd()).catch(err => {
         console.error(`❌ [analyze_template] 執行失敗:`, err);
         process.exit(1);
     });
 }
+
+module.exports = { analyzeTemplates };
