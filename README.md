@@ -4,7 +4,7 @@
 
 所有投影片先在 SVG 畫布（$1920 \times 1080$）上設計，再直接編譯為 PPTX 原生物件。產出的不是圖片，而是能在 PowerPoint 中直接編輯的形狀、文字與圖片。
 
-給 AI 讀的執行規範在 [SKILL.md](SKILL.md) 與 [docs/](docs/)；本文件說明人要怎麼使用。
+給 AI 讀的執行規範在 [SKILL.md](SKILL.md) 與 [docs/](docs/)；本文件說明人要怎麼使用。維護轉換器程式的參考資料在 [docs/dev/](docs/dev/)。
 
 ## 如何使用此 Skill
 

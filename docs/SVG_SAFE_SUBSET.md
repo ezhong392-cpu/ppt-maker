@@ -13,12 +13,12 @@
 - `<polygon>`, `<polyline>`：多邊形、折線（`points="x1,y1 x2,y2 ..."`）。
 - `<path>`：任意貝茲曲線與不規則向量路徑（`d="..."`）。
 - `<text>`, `<tspan>`：文字節點。
-- `<linearGradient>`, `<stop>`：線性漸層定義。
-- `<g>`：群組容器（支援 `transform="translate(x, y)"`）。
+- `<linearGradient>`, `<radialGradient>`, `<stop>`：線性與放射漸層定義（支援多個停駐點與 `stop-opacity`）。
+- `<g>`：群組容器（支援 `transform` 的 `translate()`、`scale()`、`rotate()`，可巢狀）。
 
 ### 2. 允許的樣式屬性
 - **填色與描邊**：`fill`, `stroke`, `stroke-width`, `opacity`, `fill-opacity`, `stroke-opacity`。
-- **線條端點與虛線**：`stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`。
+- **虛線**：`stroke-dasharray`。
 - **文字樣式**：`font-family`, `font-size`, `font-weight="bold"` 或 `normal`, `text-anchor`。
 
 ---
@@ -30,4 +30,14 @@
 3. **嚴禁使用圖案網格填充**：禁止 `<pattern>`。
 4. **特殊視覺效果強制原則**：
    - 想要立體質感 $\rightarrow$ 使用多個 `<polygon>` 繪製不同明暗的面。
-   - 想要光暈效果 $\rightarrow$ 使用 2~3 層半透明度 `<circle fill-opacity="0.1">` 堆疊 (Layer Stacking)。
+   - 想要光暈效果 $\rightarrow$ 圓形填 `<radialGradient>`，外圈 `stop-opacity="0"` 淡出。
+   - 其他效果（陰影、霓虹、紋理）的安全畫法見 `docs/ICON_GUIDE.md` Step D。
+
+---
+
+## 🟡 已知限制（不會報錯，但轉換結果與 SVG 預覽不同）
+
+1. **漸層方向與中心**：線性漸層只取 `x1/y1/x2/y2` 的方向；放射漸層中心固定在形狀正中央。`gradientTransform`、`gradientUnits="userSpaceOnUse"`、放射漸層的 `cx/cy/r/fx/fy` 會被忽略。
+2. **描邊漸層**：`stroke="url(#...)"` 只會取第一個顏色，變成單色線。
+3. **縮放群組內的描邊**：`scale()` 不會放大 `stroke-width`；`stroke-linecap`、`stroke-linejoin` 不會保留。
+4. **文字漸層**：只支援線性漸層。
