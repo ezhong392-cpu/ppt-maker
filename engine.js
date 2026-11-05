@@ -4,6 +4,7 @@
  *
  * 使用方式:
  *   node engine.js --preview [projectPath]
+ *   node engine.js --lint [projectPath]
  *   node engine.js --compile [projectPath]
  *   node engine.js --validate [projectPath]
  *   node engine.js --xml-health-check [projectPath] [outputFileName]
@@ -17,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const Engine = require('./core/Engine');
 const { listUserImages } = require('./utils/media/user_image_resolver');
+const { printLintReport } = require('./utils/lint/design_linter');
 
 const _engine = new Engine();
 module.exports = _engine;
@@ -31,6 +33,7 @@ if (require.main === module) {
     if (!cmd || !target) {
         console.log('使用方式:');
         console.log('  node engine.js --preview [projectPath]');
+        console.log('  node engine.js --lint [projectPath]');
         console.log('  node engine.js --compile [projectPath] [outputFileName]');
         console.log('  node engine.js --validate [projectPath]');
         console.log('  node engine.js --xml-health-check [projectPath] [outputFileName]');
@@ -96,9 +99,14 @@ if (require.main === module) {
                 process.exit(0);
 
             } else if (cmd === '--preview') {
-                const files = await _engine.previewProject(path.resolve(target));
+                const { files, lintResults } = await _engine.previewProject(path.resolve(target));
                 console.log(`🖼️ 預覽完成，共 ${files.length} 張：`);
                 files.forEach(f => console.log(`  - ${f}`));
+                if (lintResults.length > 0) printLintReport(lintResults);
+
+            } else if (cmd === '--lint') {
+                const results = await _engine.lintProject(path.resolve(target));
+                if (printLintReport(results) > 0) process.exit(1);
 
             } else if (cmd === '--compile') {
                 const projectPath = path.resolve(target);

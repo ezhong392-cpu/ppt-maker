@@ -30,7 +30,11 @@
    - 需要圖示時依 `docs/ICON_GUIDE.md` 繪製，直接畫在 slide SVG 內。
    - 語法限制見 `docs/SVG_SAFE_SUBSET.md`。
    - 每頁畫完依 `docs/DESIGN_GUIDE.md` 的「完稿自我檢查」逐項確認。
-3. 執行 `node engine.js --preview "<專案絕對路徑>"` 產出 `outputs/previews/slide_*.png`（同時會檢查 SVG 語法），自己看過並修正明顯問題。
+3. 執行 `node engine.js --preview "<專案絕對路徑>"` 產出 `outputs/previews/slide_*.png`，同時會檢查 SVG 語法並執行設計檢查：
+   - **❌ 錯誤**（文字超出投影片、互相重疊、超出卡片、字級小於 24px）：一律修正後重新預覽，直到沒有錯誤。
+   - **⚠️ 警告**（顏色或字級不在 `wireframe_0.svg` 規格內）：確認是否刻意；不是就改回規格內的值，是的話先把它補進 `wireframe_0.svg`。
+   - 刻意的效果（例如故意讓大字超出畫面）在該元素加上 `data-lint-ignore` 屬性即可略過檢查。
+   - 也可以單獨執行 `node engine.js --lint "<專案絕對路徑>"`。
 4. 🛑 **【強制停頓點 2】**：把各頁完稿的預覽圖展示給使用者檢視。**未經確認嚴禁自行執行編譯！**
 
 ---

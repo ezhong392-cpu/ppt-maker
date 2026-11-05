@@ -165,6 +165,44 @@ async function main() {
     console.log('✓ 描邊漸層');
 
     fs.rmSync(projectPath, { recursive: true, force: true });
+
+    // ─── 設計檢查 (--lint) ───
+    const lintPath = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-lint-'));
+    fs.mkdirSync(path.join(lintPath, 'slides'), { recursive: true });
+    fs.mkdirSync(path.join(lintPath, 'wireframes'), { recursive: true });
+    fs.writeFileSync(path.join(lintPath, 'wireframes', 'wireframe_0.svg'), `${SVG_HEAD}
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+  <rect x="100" y="100" width="200" height="100" fill="#0F172A"/>
+  <rect x="400" y="100" width="200" height="100" fill="#2563EB"/>
+  <rect x="700" y="100" width="200" height="100" fill="#F1F5F9"/>
+  <text x="100" y="400" font-size="72" fill="#0F172A">Title</text>
+  <text x="100" y="500" font-size="36" fill="#0F172A">Body</text>
+</svg>`);
+    fs.writeFileSync(path.join(lintPath, 'slides', 'slide_1.svg'), `${SVG_HEAD}
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+  <text x="1700" y="150" font-size="72" fill="#0F172A">OffCanvasTitle</text>
+  <text x="100" y="300" font-size="36" fill="#0F172A">OverlapA text</text>
+  <text x="120" y="310" font-size="36" fill="#0F172A">OverlapB text</text>
+  <rect x="100" y="400" width="300" height="120" fill="#F1F5F9"/>
+  <text x="120" y="470" font-size="36" fill="#0F172A">CardOverflowingText</text>
+  <text x="100" y="700" font-size="18" fill="#0F172A">TinyText</text>
+  <text x="100" y="850" font-size="50" fill="#FF5733">OffSpec</text>
+  <text x="1800" y="1000" font-size="36" fill="#0F172A" data-lint-ignore="">IgnoredOverflowText</text>
+</svg>`);
+    const lintResults = await engine.lintProject(lintPath);
+    const { errors: lintErrors, warnings: lintWarnings } = lintResults[0];
+    const hasError = (text, keyword) => lintErrors.some(e => e.includes(text) && e.includes(keyword));
+    assert.ok(hasError('OffCanvasTitle', '右邊界'), '應偵測到文字超出投影片右邊界');
+    assert.ok(hasError('OverlapA', '重疊'), '應偵測到文字互相重疊');
+    assert.ok(hasError('CardOverflowingText', '卡片'), '應偵測到文字超出卡片');
+    assert.ok(hasError('TinyText', '最小字級'), '應偵測到字級過小');
+    assert.ok(!lintErrors.some(e => e.includes('IgnoredOverflowText')), 'data-lint-ignore 應略過檢查');
+    assert.strictEqual(lintErrors.length, 4, `應只有 4 個錯誤，實際：${lintErrors.join(' / ')}`);
+    assert.ok(lintWarnings.some(w => w.includes('#FF5733')), '應警告色票以外的顏色');
+    assert.ok(lintWarnings.some(w => w.includes('50px')), '應警告字體階層以外的字級');
+    fs.rmSync(lintPath, { recursive: true, force: true });
+    console.log('✓ 設計檢查');
+
     console.log('🎉 所有編譯回歸測試順利通過！');
 }
 

@@ -12,6 +12,7 @@ const { postProcessPptx } = require('../utils/svg/svg_to_ooxml');
 const SvgAiPreprocessor = require('../utils/svg/svg_ai_preprocessor');
 const PptxHealthChecker = require('../utils/pptx/pptx_health_checker');
 const PptxAutoPatcher = require('../utils/pptx/pptx_auto_patcher');
+const { lintSlides } = require('../utils/lint/design_linter');
 
 class Engine {
     constructor() {
@@ -121,6 +122,7 @@ class Engine {
         const { pathToFileURL } = require('url');
         const browser = await chromium.launch();
         const outputs = [];
+        let lintResults = [];
         try {
             const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
             for (const svgPath of [...wireframes, ...slides]) {
@@ -129,10 +131,35 @@ class Engine {
                 await page.screenshot({ path: pngPath });
                 outputs.push(pngPath);
             }
+            if (slides.length > 0) lintResults = await lintSlides(page, slides, this._findWireframe0());
         } finally {
             await browser.close();
         }
-        return outputs;
+        return { files: outputs, lintResults };
+    }
+
+    /**
+     * 設計檢查：找出文字超框、重疊、字級過小，並比對 wireframe_0 的色票與字體階層
+     */
+    async lintProject(projectPath) {
+        await this.init(projectPath);
+        const slides = this.findSlideSvgs(this.projectPath);
+        if (slides.length === 0) {
+            throw new Error(`找不到 SVG 設計稿 (請確認 ${this.slidesDir} 內是否存在 slide_n.svg)。`);
+        }
+        const { chromium } = require('playwright');
+        const browser = await chromium.launch();
+        try {
+            const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+            return await lintSlides(page, slides, this._findWireframe0());
+        } finally {
+            await browser.close();
+        }
+    }
+
+    _findWireframe0() {
+        return this.findWireframeSvgs(this.projectPath)
+            .find(f => /^wireframe_0+\.svg$/i.test(path.basename(f))) || null;
     }
 
     /**
