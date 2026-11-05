@@ -1212,6 +1212,9 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 valign: 'middle',
                 objectName: textObjectName
             };
+            // fill-opacity / opacity → 文字透明度（例如 opacity 4~8% 的背景錨點字）
+            const textOpacity = elem.opacity !== undefined ? elem.opacity : 1;
+            if (textOpacity < 1) textOpts.transparency = Math.min(100, Math.max(0, Math.round((1 - textOpacity) * 100)));
 
             if (textRuns && textRuns.length > 1) {
                 const runs = textRuns.map(run => ({
@@ -1219,7 +1222,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     options: {
                         color: run.color,
                         bold: run.bold || textInfo.bold,
-                        fontFace: run.fontFamily || textInfo.fontFamily || DEFAULT_FONT
+                        fontFace: run.fontFamily || textInfo.fontFamily || DEFAULT_FONT,
+                        ...(textOpts.transparency ? { transparency: textOpts.transparency } : {})
                     }
                 }));
                 slide.addText(runs, textOpts);
