@@ -13,6 +13,7 @@ const {
     findOrphanPrstGeom,
     findEmptyCustGeom
 } = require('./utils/pptx/xml_validator');
+const { validateSVG } = require('./utils/svg/svg_ai_preprocessor');
 
 // 測試 XML 內容
 const badXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -98,6 +99,17 @@ function runTests() {
     const emptyGeomIssues = findEmptyCustGeom(badXml);
     assert.strictEqual(emptyGeomIssues.length, 1, '應該偵測到 1 個空 custGeom');
     console.log('✓ 空 custGeom 偵測通過');
+
+    // 7. SVG 安全子集白名單
+    const svg = body => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">${body}</svg>`;
+    assert.deepStrictEqual(validateSVG(svg('<g><rect width="10" height="10"/><text>hi<tspan>!</tspan></text></g>'), 'ok.svg'), []);
+    assert.throws(() => validateSVG(svg('<filter id="f"><feGaussianBlur/></filter>'), 'f.svg'), /<filter>/);
+    assert.throws(() => validateSVG(svg('<clipPath id="c"/>'), 'c.svg'), /<clipPath>/);
+    assert.throws(() => validateSVG(svg('<use href="#a"/><marker id="m"/>'), 'u.svg'), /<use>、<marker>/);
+    assert.deepStrictEqual(validateSVG(svg('<sodipodi:namedview/><rect/>'), 'ns.svg'), [], '命名空間標籤應略過');
+    const warnings = validateSVG(svg('<linearGradient gradientTransform="rotate(45)"/><path stroke="url(#g)"/>'), 'w.svg');
+    assert.strictEqual(warnings.length, 2, '應回報 gradientTransform 與描邊漸層兩個警告');
+    console.log('✓ SVG 安全子集白名單偵測通過');
 
     console.log('🎉 所有 XML 驗證器單元測試順利通過！');
 }

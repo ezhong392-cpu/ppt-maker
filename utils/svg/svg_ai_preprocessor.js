@@ -13,23 +13,60 @@ const path = require('path');
  * @param {string} filePath - 來源路徑 (供錯誤提示使用)
  * @returns {boolean} 驗證通過回傳 true，否則拋出例外
  */
-function validateSVG(svgContent, filePath = 'SVG') {
-    const forbiddenTags = [
-        { regex: /<filter[\s>]/i, name: '<filter> (濾鏡效果，PPTX 不支援)' },
-        { regex: /<fe[A-Z][a-zA-Z0-9]*[\s>]/i, name: '<fe*> 濾鏡子標籤' },
-        { regex: /<mask[\s>]/i, name: '<mask> (遮罩，PPTX 不支援)' },
-        { regex: /<clipPath[\s>]/i, name: '<clipPath> (裁切路徑，PPTX 轉譯易異常)' },
-        { regex: /<pattern[\s>]/i, name: '<pattern> (圖案網格填充)' },
-        { regex: /<foreignObject[\s>]/i, name: '<foreignObject> (HTML 嵌入)' }
-    ];
+// 轉換器會處理的標籤（title/desc 為無害的說明標籤）
+const ALLOWED_TAGS = new Set([
+    'svg', 'g', 'defs', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'path',
+    'text', 'tspan', 'lineargradient', 'radialgradient', 'stop', 'image', 'title', 'desc', 'metadata'
+]);
 
-    for (const item of forbiddenTags) {
-        if (item.regex.test(svgContent)) {
-            throw new Error(`[SVG Safe Subset Violation] 檔案 ${path.basename(filePath)} 包含禁止語法: ${item.name}。請依循 docs/SVG_SAFE_SUBSET.md 規範重構為純幾何形狀。`);
+// 明確禁止的標籤與原因
+const FORBIDDEN_TAGS = {
+    filter: '濾鏡效果，PPTX 不支援',
+    mask: '遮罩，PPTX 不支援',
+    clippath: '裁切路徑，PPTX 轉譯易異常',
+    pattern: '圖案網格填充',
+    foreignobject: 'HTML 嵌入'
+};
+
+// 不會報錯、但轉換結果與 SVG 預覽不同的寫法（見 docs/SVG_SAFE_SUBSET.md「已知限制」）
+const KNOWN_LIMITS = [
+    { regex: /gradientTransform\s*=/i, message: 'gradientTransform 會被忽略，漸層不會旋轉或縮放' },
+    { regex: /gradientUnits\s*=\s*["']userSpaceOnUse["']/i, message: 'gradientUnits="userSpaceOnUse" 會被忽略，漸層停駐點位置可能跑掉' },
+    { regex: /stroke\s*=\s*["']url\(/i, message: '描邊漸層只會取第一個顏色' },
+    { regex: /<style[\s>]/i, message: '<style> 與 class 樣式可能無法完整轉換，建議直接寫在元素屬性上' }
+];
+
+/**
+ * 驗證 SVG 是否符合安全子集，違規時拋出錯誤
+ * @returns {string[]} 不影響編譯但轉換結果會不同的警告訊息
+ */
+function validateSVG(svgContent, filePath = 'SVG') {
+    const fileName = path.basename(filePath);
+    const errors = [];
+    const unknown = new Set();
+
+    for (const match of svgContent.matchAll(/<([a-zA-Z][\w:.-]*)/g)) {
+        const rawTag = match[1];
+        const tag = rawTag.toLowerCase();
+        if (tag.includes(':')) continue; // 編輯器專用的命名空間標籤（如 sodipodi:namedview），轉換時會被忽略
+        if (FORBIDDEN_TAGS[tag]) {
+            errors.push(`<${rawTag}>（${FORBIDDEN_TAGS[tag]}）`);
+        } else if (/^fe[a-z]/.test(tag)) {
+            errors.push(`<${rawTag}>（濾鏡子標籤）`);
+        } else if (tag !== 'style' && !ALLOWED_TAGS.has(tag)) {
+            unknown.add(`<${rawTag}>`);
         }
     }
+    if (unknown.size > 0) {
+        errors.push(`${[...unknown].join('、')}（不支援的標籤，轉換時內容會消失）`);
+    }
 
-    return true;
+    if (errors.length > 0) {
+        throw new Error(`[SVG Safe Subset Violation] 檔案 ${fileName} 包含禁止語法: ${[...new Set(errors)].join('；')}。請依循 docs/SVG_SAFE_SUBSET.md 規範重構為純幾何形狀。`);
+    }
+
+    return KNOWN_LIMITS.filter(item => item.regex.test(svgContent))
+        .map(item => `${fileName}: ${item.message}`);
 }
 
 /**

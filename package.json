@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "SVG-First Design + OOXML Native Compilation Architecture",
   "main": "engine.js",
+  "scripts": {
+    "test": "node test_validator.js && node test_compile.js"
+  },
   "dependencies": {
     "jszip": "^3.10.1",
     "playwright": "^1.42.1",

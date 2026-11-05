@@ -35,7 +35,7 @@ class Engine {
             console.log(`🔍 [SSOT Mode] 正在對 ${slideSvgs.length} 頁 SVG 進行安全子集嚴格校驗 (docs/SVG_SAFE_SUBSET.md)...`);
             for (const svgFile of slideSvgs) {
                 const content = fs.readFileSync(svgFile, 'utf8');
-                SvgAiPreprocessor.validateSVG(content, svgFile);
+                SvgAiPreprocessor.validateSVG(content, svgFile).forEach(w => console.warn(`⚠️ ${w}`));
             }
             console.log(`✅ [SSOT Mode] 所有 SVG 設計稿通過安全子集檢驗！`);
 
@@ -43,8 +43,8 @@ class Engine {
             const compiledPptx = await this._compileWithOoxml(slideSvgs, outPptx);
             await this._checkAndPatch(compiledPptx);
 
-            // 自動產出真實渲染截圖供品質比對
-            if (process.platform === 'win32') {
+            // 自動產出真實渲染截圖供品質比對（options.screenshot === false 時略過，供測試使用）
+            if (options.screenshot !== false && process.platform === 'win32') {
                 try {
                     await this._screenshotPptxWithPowerPoint(compiledPptx, auditsDir);
                 } catch (shotErr) {

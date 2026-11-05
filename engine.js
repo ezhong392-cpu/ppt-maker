@@ -107,7 +107,9 @@ if (require.main === module) {
                 }
                 const { validateSVG } = require('./utils/svg/svg_ai_preprocessor');
                 console.log(`🔍 [CLI] 執行 ${slideSvgs.length} 頁 SVG 安全子集檢驗...`);
-                slideSvgs.forEach(f => validateSVG(fs.readFileSync(f, 'utf8'), f));
+                slideSvgs.forEach(f => {
+                    validateSVG(fs.readFileSync(f, 'utf8'), f).forEach(w => console.warn(`⚠️ ${w}`));
+                });
                 console.log(`✅ [Validate] 檢驗通過！設計稿格式正常，可直接供使用者檢視或輸出。`);
 
             } else if (cmd === '--xml-health-check') {
