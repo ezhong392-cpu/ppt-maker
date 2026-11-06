@@ -5,9 +5,24 @@
 
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 // SVG 文字未宣告 font-family 時使用的預設字型
 const DEFAULT_FONT = 'Microsoft JhengHei';
+
+// 編譯時產生的暫存圖片（base64 解碼）放在系統暫存資料夾，
+// pptxgenjs 在 writeFile 時才讀取圖片，所以由呼叫端在寫完 PPTX 後呼叫 cleanupTempImages()
+let tempImageDir = null;
+function getTempImageDir() {
+    if (!tempImageDir) tempImageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-'));
+    return tempImageDir;
+}
+function cleanupTempImages() {
+    if (tempImageDir) {
+        fs.rmSync(tempImageDir, { recursive: true, force: true });
+        tempImageDir = null;
+    }
+}
 
 /**
  * 將單一 SVG 檔案轉換並掛入投影片
@@ -790,9 +805,6 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     });
 
                     const opacity = parseFloat(node.getAttribute('opacity') || style.opacity || '1');
-                    const hasClipPath = !!(node.getAttribute('clip-path') || style.clipPath && style.clipPath !== 'none');
-                    const allNodes = Array.from(document.querySelectorAll('*'));
-                    const elementIndex = allNodes.indexOf(node);
 
                     results.push({
                         tagName: 'image',
@@ -802,8 +814,6 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         w: maxX - minX,
                         h: maxY - minY,
                         transparency: Math.round((1 - opacity) * 100),
-                        hasClipPath,
-                        elementIndex,
                         groupId
                     });
                 }
@@ -1279,9 +1289,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     if (match) {
                         const ext = match[1];
                         const base64Data = match[2];
-                        const tempHarvestPath = path.join(path.dirname(svgPath), '..', 'temp_harvest');
-                        fs.mkdirSync(tempHarvestPath, { recursive: true });
-                        const tempFile = path.join(tempHarvestPath, `svg_embedded_${Date.now()}_${index}.${ext}`);
+                        const tempFile = path.join(getTempImageDir(), `svg_embedded_${Date.now()}_${index}.${ext}`);
                         fs.writeFileSync(tempFile, Buffer.from(base64Data, 'base64'));
                         imgPath = tempFile;
                     }
@@ -1300,86 +1308,6 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         imgPath = p;
                         break;
                     }
-                }
-            }
-
-            if (imgPath && fs.existsSync(imgPath) && elem.hasClipPath && elem.elementIndex !== undefined) {
-                try {
-                    const processedDir = path.join(path.dirname(svgPath), '..', 'temp_harvest', 'processed');
-                    fs.mkdirSync(processedDir, { recursive: true });
-                    const targetClipPng = path.join(processedDir, `clipped_img_${Date.now()}_${index}.png`);
-
-                    const clipPage = await playwrightBrowser.newPage({
-                        viewport: { width: 1920, height: 1080 }
-                    });
-                    
-                    const htmlContent = `
-                        <!DOCTYPE html>
-                        <html>
-                        <head>
-                            <style>
-                                * { margin: 0; padding: 0; box-sizing: border-box; }
-                                body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
-                                svg { display: block; position: absolute; top: 0; left: 0; }
-                            </style>
-                        </head>
-                        <body>
-                            ${svgContent}
-                        </body>
-                        </html>
-                    `;
-                    await clipPage.setContent(htmlContent);
-
-                    // 在瀏覽器中，使我們想要擷取的這張 image 之外的所有其他主要層級元素隱藏 (只顯示這張 image 以及它依賴的 clipPath / defs 元素)
-                    // 以免其他重疊的向量圖案一併被截圖進來。
-                    await clipPage.evaluate((elIdx) => {
-                        const targetEl = document.querySelectorAll('*')[elIdx];
-                        if (targetEl) {
-                            // 隱藏所有非 targetEl 且不是其祖先，也不是 defs/clipPath 等依賴項的 SVG 元素
-                            const allSvgElements = Array.from(document.querySelector('svg').querySelectorAll('*'));
-                            
-                            // 獲取 targetEl 的所有祖先
-                            const ancestors = [];
-                            let curr = targetEl.parentElement;
-                            while (curr && curr.tagName.toLowerCase() !== 'svg') {
-                                ancestors.push(curr);
-                                curr = curr.parentElement;
-                            }
-
-                            allSvgElements.forEach(el => {
-                                const tag = el.tagName.toLowerCase();
-                                if (tag === 'defs' || tag === 'clippath' || tag === 'lineargradient' || tag === 'radialgradient' || tag === 'pattern' || tag === 'style') {
-                                    return; // 這些是用於定義的，不能隱藏
-                                }
-                                if (el === targetEl || ancestors.includes(el) || el.contains(targetEl)) {
-                                    return; // 自己和祖先不能隱藏
-                                }
-                                // 如果 el 位於 targetEl 的內部（雖然 image 沒子元素，但做防禦式判斷）
-                                if (targetEl.contains(el)) {
-                                    return;
-                                }
-                                // 其他全部隱藏
-                                el.style.display = 'none';
-                            });
-                        }
-                    }, elem.elementIndex);
-
-                    // 定位並截圖
-                    const elementLocator = clipPage.locator('svg').first().locator(`xpath=(//*)[${elem.elementIndex + 1}]`);
-                    await elementLocator.screenshot({
-                        path: targetClipPng,
-                        omitBackground: true,
-                        type: 'png'
-                    });
-
-                    await clipPage.close();
-
-                    if (fs.existsSync(targetClipPng)) {
-                        console.log(`  [SVG Engine] ✂️ 圖片成功套用 clip-path 截圖並儲存至: ${targetClipPng}`);
-                        imgPath = targetClipPng;
-                    }
-                } catch (err) {
-                    console.error(`  [SVG Engine] ❌ 處理 clip-path 圖片擷取失敗:`, err);
                 }
             }
 
@@ -1406,5 +1334,6 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 }
 
 module.exports = {
-    convertSvgToSlide
+    convertSvgToSlide,
+    cleanupTempImages
 };

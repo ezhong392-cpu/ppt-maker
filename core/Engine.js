@@ -168,6 +168,7 @@ class Engine {
         const target = path.join(this.wireframesDir, 'wireframe_0.svg');
         const exists = fs.existsSync(target);
         const outPath = exists ? path.join(outDir, 'wireframe_0_from_template.svg') : target;
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
         fs.writeFileSync(outPath, svg, 'utf8');
         return { source: latest.filename, archetypes: latest.archetypes, wireframe0: outPath, overwritten: !exists };
     }
@@ -198,6 +199,7 @@ class Engine {
         if (fs.existsSync(target)) {
             throw new Error(`${target} 已存在，不覆蓋；請指定其他頁碼`);
         }
+        fs.mkdirSync(this.slidesDir, { recursive: true });
         fs.copyFileSync(path.join(layoutsDir, file), target);
         return target;
     }
@@ -219,33 +221,38 @@ class Engine {
         const replacements = {};
         let pathCount = 0;
 
-        for (let i = 0; i < slideSvgs.length; i++) {
-            const svgPath = slideSvgs[i];
-            const slide = pres.addSlide();
-            slide.background = { color: 'FFFFFF' };
+        fs.mkdirSync(path.dirname(outPptx), { recursive: true });
+        try {
+            for (let i = 0; i < slideSvgs.length; i++) {
+                const svgPath = slideSvgs[i];
+                const slide = pres.addSlide();
+                slide.background = { color: 'FFFFFF' };
 
-            const layout = { x_px: 0, y_px: 0, w_px: 1920, h_px: 1080 };
-            const slideLayout = { W_IN: 13.33, H_IN: 7.5, W_PX: 1920, H_PX: 1080 };
+                const layout = { x_px: 0, y_px: 0, w_px: 1920, h_px: 1080 };
+                const slideLayout = { W_IN: 13.33, H_IN: 7.5, W_PX: 1920, H_PX: 1080 };
 
-            console.log(`  📄 正在解構第 ${i + 1} 頁 SVG 幾何圖元與文字節點...`);
-            const res = await SvgPptxEngine.convertSvgToSlide(
-                slide,
-                pres,
-                svgPath,
-                layout,
-                slideLayout,
-                null,
-                `SLIDE_${i + 1}`,
-                pathCount
-            );
+                console.log(`  📄 正在解構第 ${i + 1} 頁 SVG 幾何圖元與文字節點...`);
+                const res = await SvgPptxEngine.convertSvgToSlide(
+                    slide,
+                    pres,
+                    svgPath,
+                    layout,
+                    slideLayout,
+                    null,
+                    `SLIDE_${i + 1}`,
+                    pathCount
+                );
 
-            Object.assign(replacements, res.replacements);
-            pathCount = res.nextPathCount;
-            console.log(`  ✅ 第 ${i + 1} 頁已解構完成，共生成 ${res.shapeCount || Object.keys(res.replacements || {}).length} 個 PPT 原生物件！`);
+                Object.assign(replacements, res.replacements);
+                pathCount = res.nextPathCount;
+                console.log(`  ✅ 第 ${i + 1} 頁已解構完成，共生成 ${res.shapeCount || Object.keys(res.replacements || {}).length} 個 PPT 原生物件！`);
+            }
+
+            console.log(`💾 正在寫入 PPTX 檔案: ${outPptx}`);
+            await pres.writeFile({ fileName: outPptx });
+        } finally {
+            SvgPptxEngine.cleanupTempImages();
         }
-
-        console.log(`💾 正在寫入 PPTX 檔案: ${outPptx}`);
-        await pres.writeFile({ fileName: outPptx });
         
         // 執行 OOXML DrawingML 幾何替換注入 (custGeom / gradFill)
         if (Object.keys(replacements).length > 0) {
@@ -320,23 +327,15 @@ try {
             .map(f => path.join(resolvedAudits, f));
     }
 
+    /**
+     * 設定專案路徑。只設定路徑、不建立資料夾，各指令寫檔前自行建立需要的資料夾
+     */
     async init(projectPath) {
         this.projectPath = path.resolve(projectPath);
         this.wireframesDir = path.join(this.projectPath, 'wireframes');
         this.slidesDir = path.join(this.projectPath, 'slides');
         this.outputPath = path.join(this.projectPath, 'outputs');
         this.auditsDir = path.join(this.outputPath, 'audits');
-
-        const dirs = [
-            this.wireframesDir,
-            this.slidesDir,
-            this.outputPath,
-            this.auditsDir
-        ];
-
-        dirs.forEach(d => {
-            if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
-        });
     }
 }
 
