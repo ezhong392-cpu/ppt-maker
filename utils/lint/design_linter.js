@@ -3,7 +3,7 @@
  * 職責：用瀏覽器實際渲染 slide SVG，找出排版錯誤，並比對 wireframe_0 的規格。
  *
  * - 錯誤（必須修）：文字超出投影片、文字互相重疊、文字超出所在卡片、字級小於 24px
- * - 警告（只比對 wireframe_0.svg 定義的規格）：使用色票以外的顏色、字級不在字體階層內
+ * - 警告：同一頁太多包著文字的方塊（方塊病）；使用 wireframe_0 色票以外的顏色、字級不在字體階層內
  * - 元素或其祖先加上 data-lint-ignore 屬性時略過檢查
  */
 
@@ -14,6 +14,7 @@ const MIN_FONT_SIZE = 24;
 const TOLERANCE = 2;            // 邊界容差 (px)
 const OVERLAP_RATIO = 0.15;     // 兩段文字重疊面積超過較小者的 15% 視為重疊
 const FULL_PAGE_RATIO = 0.9;    // 面積超過畫布 90% 的矩形視為背景，不當作卡片
+const MAX_CARDS = 2;            // 同一頁包著文字的方塊超過這個數量就警告（方塊病）
 
 /**
  * 在瀏覽器中收集 SVG 的文字、矩形與顏色（座標換算為 viewBox 單位）
@@ -110,6 +111,7 @@ function overflowSides(inner, outer, sides = ['左側', '右側', '上方', '下
 function lintSlide(data, spec) {
     const errors = [], warnings = [];
     const canvas = { x: 0, y: 0, w: data.W, h: data.H };
+    const cards = new Set();
 
     data.texts.forEach(t => {
         const out = overflowSides(t.box, canvas, ['左邊界', '右邊界', '上邊界', '下邊界']);
@@ -122,6 +124,7 @@ function lintSlide(data, spec) {
             .filter(r => r.order < t.order && area(r.box) < area(canvas) * FULL_PAGE_RATIO && contains(r.box, anchorX, anchorY))
             .sort((a, b) => area(a.box) - area(b.box))[0];
         if (card) {
+            cards.add(card);
             const cardOut = overflowSides(t.box, card.box);
             if (cardOut.length) errors.push(`文字${label(t)}超出所在的卡片：${cardOut.join('、')}`);
         }
@@ -134,6 +137,10 @@ function lintSlide(data, spec) {
                 errors.push(`文字${label(a)}與${label(b)}互相重疊`);
             }
         }
+    }
+
+    if (cards.size > MAX_CARDS) {
+        warnings.push(`這頁有 ${cards.size} 個包著文字的方塊（方塊病）：改用留白、對齊、序號或分隔線分組，見 DESIGN_GUIDE「不要方塊病」；使用者指定要卡片風格時可忽略`);
     }
 
     if (spec) {

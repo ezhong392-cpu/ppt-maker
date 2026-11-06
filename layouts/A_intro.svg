@@ -15,8 +15,7 @@
   <circle cx="172" cy="656" r="8" fill="#2563EB"/>
   <text x="200" y="668" font-size="36" fill="#0F172A">第三個重點</text>
 
-  <!-- 右欄：主視覺區（約佔畫面 40%）。把下方方框換成圖示或示意圖，依 docs/ICON_GUIDE.md 繪製 -->
+  <!-- 右欄：主視覺區（x 1000~1760、y 200~880，約佔畫面 40%）。把下方文字換成圖示或示意圖，依 docs/ICON_GUIDE.md 繪製；直接畫在光暈上，不要再加底色方框 -->
   <circle cx="1380" cy="540" r="460" fill="url(#glow)"/>
-  <rect x="1000" y="200" width="760" height="680" rx="32" fill="#F1F5F9"/>
   <text x="1380" y="555" font-size="36" fill="#475569" text-anchor="middle">主視覺：圖示或示意圖</text>
 </svg>

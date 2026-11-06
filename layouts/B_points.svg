@@ -1,29 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
-  <!-- [B] 重點 / 技巧骨架：3 張卡片並排。2 張時卡片寬改 775、x 改 160 / 985 -->
+  <!-- [B] 重點 / 技巧骨架：3 欄並排，不加卡片，欄與欄用細直線分開。2 欄時文字 x 改 160 / 1010，分隔線 x 改 960 -->
   <rect width="1920" height="1080" fill="#FFFFFF"/>
   <!-- 頁面標題 10 字內、副標 30 字內 -->
   <text x="160" y="200" font-size="72" font-weight="bold" fill="#0F172A">頁面標題</text>
   <text x="160" y="270" font-size="36" fill="#475569">一句話總結這三個重點</text>
 
-  <!-- 每張卡片：圖示區（直接畫在 cx/cy 位置）→ 小標 8 字內 → 內文每行 11 字內、最多 2 行 -->
-  <rect x="160" y="360" width="500" height="520" rx="24" fill="#F1F5F9"/>
-  <circle cx="240" cy="460" r="40" fill="#2563EB" fill-opacity="0.12"/>
-  <circle cx="240" cy="460" r="16" fill="#2563EB"/>
-  <text x="200" y="580" font-size="48" font-weight="bold" fill="#0F172A">重點一</text>
-  <text x="200" y="650" font-size="36" fill="#475569">第一行說明文字</text>
-  <text x="200" y="704" font-size="36" fill="#475569">第二行說明文字</text>
+  <!-- 欄與欄之間的細分隔線 -->
+  <line x1="685" y1="400" x2="685" y2="740" stroke="#E2E8F0" stroke-width="2"/>
+  <line x1="1235" y1="400" x2="1235" y2="740" stroke="#E2E8F0" stroke-width="2"/>
 
-  <rect x="710" y="360" width="500" height="520" rx="24" fill="#F1F5F9"/>
-  <circle cx="790" cy="460" r="40" fill="#2563EB" fill-opacity="0.12"/>
-  <circle cx="790" cy="460" r="16" fill="#2563EB"/>
-  <text x="750" y="580" font-size="48" font-weight="bold" fill="#0F172A">重點二</text>
-  <text x="750" y="650" font-size="36" fill="#475569">第一行說明文字</text>
-  <text x="750" y="704" font-size="36" fill="#475569">第二行說明文字</text>
+  <!-- 每一欄：圖示區（直接畫在 cx/cy 位置）→ 小標 8 字內 → 內文每行 11 字內、最多 2 行，左緣對齊 -->
+  <circle cx="200" cy="460" r="40" fill="#2563EB" fill-opacity="0.12"/>
+  <circle cx="200" cy="460" r="16" fill="#2563EB"/>
+  <text x="160" y="580" font-size="48" font-weight="bold" fill="#0F172A">重點一</text>
+  <text x="160" y="650" font-size="36" fill="#475569">第一行說明文字</text>
+  <text x="160" y="704" font-size="36" fill="#475569">第二行說明文字</text>
 
-  <rect x="1260" y="360" width="500" height="520" rx="24" fill="#F1F5F9"/>
-  <circle cx="1340" cy="460" r="40" fill="#2563EB" fill-opacity="0.12"/>
-  <circle cx="1340" cy="460" r="16" fill="#2563EB"/>
-  <text x="1300" y="580" font-size="48" font-weight="bold" fill="#0F172A">重點三</text>
-  <text x="1300" y="650" font-size="36" fill="#475569">第一行說明文字</text>
-  <text x="1300" y="704" font-size="36" fill="#475569">第二行說明文字</text>
+  <circle cx="750" cy="460" r="40" fill="#2563EB" fill-opacity="0.12"/>
+  <circle cx="750" cy="460" r="16" fill="#2563EB"/>
+  <text x="710" y="580" font-size="48" font-weight="bold" fill="#0F172A">重點二</text>
+  <text x="710" y="650" font-size="36" fill="#475569">第一行說明文字</text>
+  <text x="710" y="704" font-size="36" fill="#475569">第二行說明文字</text>
+
+  <circle cx="1300" cy="460" r="40" fill="#2563EB" fill-opacity="0.12"/>
+  <circle cx="1300" cy="460" r="16" fill="#2563EB"/>
+  <text x="1260" y="580" font-size="48" font-weight="bold" fill="#0F172A">重點三</text>
+  <text x="1260" y="650" font-size="36" fill="#475569">第一行說明文字</text>
+  <text x="1260" y="704" font-size="36" fill="#475569">第二行說明文字</text>
 </svg>
