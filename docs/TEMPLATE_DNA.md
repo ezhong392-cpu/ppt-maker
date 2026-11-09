@@ -1,6 +1,6 @@
 # TEMPLATE DNA 範本 DNA 使用指南
 
-使用者提供公司或品牌的 PPTX 範本時，先抽出範本的配色、字型與版面，再開始畫線框稿。
+使用者提供公司或品牌的 PPTX 範本時，先抽出範本的配色、字型與版面，再開始規劃大綱。
 **沒有範本就跳過本步驟**，直接從 `docs/COMMANDER.md` 的 Step 1 開始。
 
 ---
@@ -31,7 +31,7 @@
 | 檔案 | 內容 | 用途 |
 |---|---|---|
 | `aesthetic_archetypes.json` | 主題色票（`dk1`、`lt1`、`accent1`~`6`…）與字型（`major` 標題、`minor` 內文、`majorEa`/`minorEa` 中文） | 已自動畫進 `wireframe_0.svg`，通常不需要再讀 |
-| `layout_db.json` | 每頁每個形狀的位置、大小與填色，以及頁面類型判斷（封面、結尾…） | 畫逐頁線框稿時參考範本的版面配置 |
+| `layout_db.json` | 每頁每個形狀的位置、大小與填色，以及頁面類型判斷（封面、結尾…） | 規劃每頁版面時參考範本的版面配置 |
 | `image_dna.json`、`extracted_images/` | 範本內的圖片 | 需要沿用範本圖片時參考 |
 
 ### 使用 `layout_db.json` 的座標

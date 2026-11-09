@@ -1,18 +1,19 @@
 ---
 name: ppt-maker
-description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損編譯為原生可編輯的 PPTX 物件
+description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編譯為原生可編輯的 PPTX 物件
 ---
 
 # PPT-Maker
 
-基於 **「線框稿 (Wireframe) → SVG 設計稿 → OOXML 原生編譯」** 的簡報生成技能。
+基於 **「確認大綱與風格 → SVG 設計稿 → OOXML 原生編譯」** 的簡報生成技能。
 
 ---
 
 ## 🚦 必須遵守的核心指南（各司其職）
 
 1. **`docs/COMMANDER.md`（流程法典）**：
-   - 定義 3 步工作流：`wireframes/` 線框稿 $\to$ `slides/` 設計稿 $\to$ 一鍵編譯。
+   - 定義 3 步工作流：確認大綱與風格 $\to$ `slides/` 設計稿 $\to$ 一鍵編譯。
+   - Step 1 預設走**快速路線**（用文字確認大綱，不畫逐頁線框稿）；使用者想先看版面時才走**詳細路線**。
    - 嚴格遵守 2 個強制停頓點（Milestones），未經使用者確認嚴禁擅自跳步或自行編譯！
 2. **`docs/DESIGN_GUIDE.md`（視覺法典）**：
    - 分兩層：**技術規範**（必守：線框稿標準、`wireframe_0.svg` 規格、最小字級、不超框不重疊、轉換陷阱）與**預設風格**（留白、行距、配色、裝飾，使用者或範本沒指定時才用）。
@@ -35,7 +36,7 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
 ├── template_dna/           ← [Step 0，選用] 範本分析結果
 ├── wireframes/
 │   ├── wireframe_0.svg     ← [Step 1] 全域規格：色票、字體階層、元件樣式、整份大綱
-│   ├── wireframe_1.svg     ← [Step 1] 第 1 頁佈局線框
+│   ├── wireframe_1.svg     ← [Step 1，僅詳細路線] 第 1 頁佈局線框
 │   └── wireframe_2.svg
 ├── slides/
 │   ├── slide_1.svg         ← [Step 2] 第 1 頁正式設計稿 (SSOT)
@@ -44,18 +45,18 @@ description: 簡報生成引擎，將線框稿確認後的 SVG 設計稿無損�
 └── outputs/
     ├── previews/           ← [Step 1、2] 設計稿預覽圖
     ├── presentation.pptx   ← [Step 3] 100% 原生可編輯 PPTX
-    └── audits/slide_1.png  ← 真實渲染品質審查截圖
+    └── audits/slide_1.png  ← [Step 3] PPTX 成品截圖，與 previews/ 對照找轉換走樣
 ```
 
 - **範本分析指令**（選用，使用者有提供範本時）：
   ```bash
   node engine.js --analyze-template "<專案絕對路徑>"
   ```
-- **新增投影片指令**（選用，線框稿剛好符合某種參考版面時，從 `layouts/` 複製骨架；代號見 `docs/PAGE_PATTERNS.md`）：
+- **新增投影片指令**（選用，某頁版面剛好符合某種參考版面時，從 `layouts/` 複製骨架；代號見 `docs/PAGE_PATTERNS.md`）：
   ```bash
   node engine.js --add-slide "<專案絕對路徑>" <類型代號> [頁碼]
   ```
-- **預覽指令**（停頓點前，把線框稿與設計稿渲染成圖片，並執行設計檢查）：
+- **預覽指令**（停頓點前，把 wireframes/ 與 slides/ 的 SVG 渲染成圖片，並執行設計檢查）：
   ```bash
   node engine.js --preview "<專案絕對路徑>"
   ```
