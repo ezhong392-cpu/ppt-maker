@@ -52,6 +52,8 @@ const SLIDES = {
   <defs>
     <linearGradient id="sg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#A1A1A1"/><stop offset="1" stop-color="#A2A2A2"/></linearGradient>
     <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B1B1B1"/><stop offset="1" stop-color="#B2B2B2"/></linearGradient>
+    <linearGradient id="fl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#D1D1D1"/><stop offset="1" stop-color="#D2D2D2"/></linearGradient>
+    <radialGradient id="fr" fx="0.35" fy="0.3"><stop offset="0" stop-color="#E1E1E1"/><stop offset="1" stop-color="#E2E2E2"/></radialGradient>
   </defs>
   <rect width="1920" height="1080" fill="#FFFFFF"/>
   <g transform="translate(100,100) scale(3)"><path d="M 0 0 L 100 0" stroke="#C1C1C1" stroke-width="4" fill="none"/></g>
@@ -60,6 +62,8 @@ const SLIDES = {
   <polyline points="700,400 900,600 1100,400" stroke="#C4C4C4" stroke-width="10" fill="none"/>
   <path d="M 100 800 C 400 650 700 950 1000 800" stroke="url(#sg)" stroke-width="12" fill="none"/>
   <circle cx="1500" cy="600" r="200" fill="none" stroke="url(#cg)" stroke-width="16"/>
+  <polygon points="1200,850 1400,850 1300,1000" fill="url(#fl)" stroke="#D3D3D3" stroke-width="4"/>
+  <polygon points="1500,850 1700,850 1600,1000" fill="url(#fr)" stroke="#E3E3E3" stroke-width="4"/>
 </svg>`,
 };
 
@@ -168,6 +172,15 @@ async function main() {
     const ringSp = findShapeWithColor(slide3, 'B1B1B1');
     assert.ok(ringSp.includes('prst="ellipse"') && line(ringSp).includes('<a:lin ang="5400000"'), '圓形的描邊漸層也應保留');
     console.log('✓ 描邊漸層');
+
+    // 漸層填色＋實色描邊：漸層必須是形狀填色，描邊維持實色
+    const shapeFill = sp => sp.slice(0, sp.search(/<a:ln\b/));
+    [['D1D1D1', 'D3D3D3', '線性'], ['E1E1E1', 'E3E3E3', '放射']].forEach(([fillHex, strokeHex, kind]) => {
+        const sp = findShapeWithColor(slide3, fillHex);
+        assert.ok(shapeFill(sp).includes('<a:gradFill') && shapeFill(sp).includes(`val="${fillHex}"`), `${kind}漸層填色應在形狀填色位置，不能跑進描邊`);
+        assert.ok(line(sp).includes(`<a:solidFill><a:srgbClr val="${strokeHex}"`) && !line(sp).includes('<a:gradFill'), `${kind}漸層形狀的實色描邊應保留`);
+    });
+    console.log('✓ 漸層填色＋實色描邊');
 
     fs.rmSync(projectPath, { recursive: true, force: true });
 

@@ -492,14 +492,12 @@ async function postProcessPptx(pptxPath, replacements) {
                               updatedSpXml = updatedSpXml.replace(prstGeomRegex, custGeomXml);
 
                               // 2. 若有漸層填色，嚴格依照 XSD 順序替換填色標籤（幾何之後、線條之前）
+                              // 只動緊接在幾何後面的形狀填色；<a:ln> 裡描邊的 solidFill 不能碰，
+                              // 否則「漸層填色＋實色描邊」會變成漸層描邊、形狀沒有填色
                               if (gradFillXml) {
-                                  const fillRegex = /<a:(?:solidFill|noFill)[\s\S]*?<\/a:(?:solidFill|noFill)>|<a:(?:solidFill|noFill)[^>]*?\/>/g;
-                                  if (fillRegex.test(updatedSpXml)) {
-                                      updatedSpXml = updatedSpXml.replace(fillRegex, gradFillXml);
-                                  } else {
-                                      // 若無既存 fill，插入在 custGeom 之後
-                                      updatedSpXml = updatedSpXml.replace('</a:custGeom>', `</a:custGeom>${gradFillXml}`);
-                                  }
+                                  // 幾何可能是 custGeom，也可能是原生 ellipse（prstGeom）
+                                  const shapeFillRegex = /(<\/a:(?:custGeom|prstGeom)>)(?:<a:(solidFill|noFill)\b[^>]*\/>|<a:(solidFill|noFill)\b[^>]*>[\s\S]*?<\/a:\3>)?/;
+                                  updatedSpXml = updatedSpXml.replace(shapeFillRegex, (m, geomEnd) => `${geomEnd}${gradFillXml}`);
                               }
 
                               // 3. 描邊：漸層、線頭與轉角（pptxgenjs 無法直接輸出）
