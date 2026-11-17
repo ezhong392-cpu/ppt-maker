@@ -1,49 +1,98 @@
-# PPT-Maker Skill
+# PPT-Maker
 
-## 核心理念：SVG-First Design + OOXML Native Compilation
+**繁體中文** | [English](README.en.md)
 
-所有投影片先在 SVG 畫布（$1920 \times 1080$）上設計，再直接編譯為 PPTX 原生物件。產出的不是圖片，而是能在 PowerPoint 中直接編輯的形狀、文字與圖片。
+讓 AI 幫你做出**可以直接在 PowerPoint 裡編輯**的簡報。
 
-給 AI 讀的執行規範在 [SKILL.md](SKILL.md) 與 [docs/](docs/)；本文件說明人要怎麼使用。維護轉換器程式的參考資料在 [docs/dev/](docs/dev/)。
+大部分 AI 做簡報的工具，產出的不是一整張圖片，就是排版跑掉的文字框。PPT-Maker 讓 AI 先在 SVG 畫布（1920×1080）上把每一頁設計好，再把每個形狀、文字、漸層一一轉成 PowerPoint 原生物件。拿到的 `.pptx` 每個元素都能點選、改字、換色、移動。
 
-## 如何使用此 Skill
+<!-- TODO：放 2～3 張成品截圖（設計稿 vs. PowerPoint 打開後的樣子） -->
 
-### 前置準備
-1. 確認已安裝 Node.js 執行環境。
-2. 在此 Skill 目錄下安裝相依套件：
+## 特色
+
+- **原生可編輯**：輸出的是 PowerPoint 的形狀、文字框和圖片，不是截圖貼上。
+- **先確認再動手**：AI 會在兩個地方停下來等你確認：大綱與風格、每頁完稿。你點頭之前不會自己往下做。
+- **自動設計檢查**：預覽時會抓出文字超框、互相重疊、字太小、顏色不在色票裡等問題，AI 修好才會給你看。
+- **沿用公司範本**：丟一份 PPTX 範本進去，AI 會讀出它的配色和字型來用。
+- **成品對照**：在 Windows 且有安裝 PowerPoint 時，編譯完會用 PowerPoint 實際渲染每一頁，和設計稿逐頁比對，找出轉換後才出現的走樣。
+
+## 安裝
+
+需要 [Node.js](https://nodejs.org/) 18 以上。
+
+1. 把這個 repo 放到 AI 讀得到 skill 的地方。以 Claude Code 為例，放在個人 skill 資料夾：
    ```bash
-   npm install
+   git clone https://github.com/ezhong392-cpu/ppt-maker.git ~/.claude/skills/ppt-maker
    ```
-3. （選用）Windows 且安裝 PowerPoint 時，編譯完成會自動產出每頁的審查截圖。
+2. 進到資料夾安裝套件，以及預覽和編譯要用的 Chromium：
+   ```bash
+   cd ~/.claude/skills/ppt-maker
+   npm install
+   npx playwright install chromium
+   ```
+3. （選用）想要編譯後的成品對照截圖，需要 Windows 並安裝 PowerPoint。其他平台一樣能編譯，只是會跳過這一步。
 
-### 製作流程
-啟動對話時，告訴 AI 您的簡報專案根目錄路徑（`{ProjectRoot}`，例如：`D:/my-slides/`）。AI 會依照以下三個步驟進行，並在兩個停頓點等您確認：
+## 怎麼用
 
-1. **大綱與風格**：AI 在對話中用文字列出每頁的標題、重點、版面，以及整體風格。色票與字級另存在 `wireframes/wireframe_0.svg`，供自動檢查使用。
-   > **停頓點 1**：確認大綱與風格。想先看每頁的版面草稿，跟 AI 說「我想先看版面」即可（詳細路線）。
-2. **正式設計稿**：依確認後的大綱，在 `slides/` 畫出每頁完稿 SVG。
-   > **停頓點 2**：檢視完稿，可多輪微調（換色、改位置、調大小）直到滿意。
-3. **編譯輸出**：執行 `node engine.js --compile "<專案路徑>"`，產出 `outputs/presentation.pptx` 與 `outputs/audits/` 審查截圖。
+直接跟 AI 說你要做什麼簡報，並告訴它專案要放在哪個資料夾，例如：
 
-### 專案目錄結構
+> 幫我做一份 8 頁的簡報，介紹我們團隊今年的三個專案成果，給主管看的。放在 `D:/slides/team_review/`。
+
+接下來 AI 會照這個流程走：
+
+1. **確認大綱與風格**：AI 先問你有沒有想要的風格、品牌色或參考範本，再用文字列出整份大綱和每頁版面。想先看每頁草圖的話，跟它說「我想先看線框稿」。
+   > 🛑 停頓點 1：你確認或修改大綱。
+2. **畫正式設計稿**：AI 在 `slides/` 畫出每一頁，跑過設計檢查後把預覽圖給你看。可以一直改（換色、移位置、改字），改到滿意為止。
+   > 🛑 停頓點 2：你確認完稿。
+3. **編譯成 PPTX**：產出 `outputs/presentation.pptx`。
+
+有公司範本的話，把 `.pptx` 放進專案的 `templates/` 資料夾；有要放進簡報的照片，放進 `user_images/`。AI 只會讀取這兩個資料夾，不會改動裡面的檔案。
+
+## 專案資料夾
 
 ```text
-{ProjectRoot}/
-├── templates/      ← （選用）公司或品牌的 PPTX 範本，AI 會沿用它的配色與字型
-├── wireframes/     ← 規格表（詳細路線另有逐頁線框稿）
-├── slides/         ← 正式設計稿
-├── user_images/    ← （選用）您要放進簡報的照片
-└── outputs/        ← 編譯結果與審查截圖
+你的專案/
+├── templates/      ← （選用）公司或品牌的 PPTX 範本
+├── user_images/    ← （選用）要放進簡報的照片
+├── wireframes/     ← 全域規格（色票、字型、大綱）與線框稿
+├── slides/         ← 每一頁的正式設計稿 SVG
+└── outputs/
+    ├── previews/          ← 設計稿預覽圖
+    ├── presentation.pptx  ← 成品
+    └── audits/            ← PowerPoint 實際渲染截圖（Windows + PowerPoint）
 ```
 
----
+## 指令
 
-## 圖片素材與系統限制
+平常由 AI 執行，你也可以自己跑：
 
-- **使用者圖片素材 (user_images/)**：若要插入實際照片，請自行放在 `{ProjectRoot}/user_images/`。引擎編譯時會以 `<p:pic>` 嵌入 PPTX，不會修改原檔。
-- **純向量手繪原則**：不使用 AI 圖像生成工具，所有圖示與裝飾都由 SVG 程式碼繪製。
-- **SVG 語法限制**：不支援濾鏡、遮罩、裁切路徑等效果，詳見 [docs/SVG_SAFE_SUBSET.md](docs/SVG_SAFE_SUBSET.md)。
+| 指令 | 做什麼 |
+| --- | --- |
+| `node engine.js --preview <專案路徑>` | 把線框稿和設計稿畫成預覽圖，並執行設計檢查 |
+| `node engine.js --lint <專案路徑>` | 只執行設計檢查 |
+| `node engine.js --compile <專案路徑>` | 編譯成 `outputs/presentation.pptx` |
+| `node engine.js --analyze-template <專案路徑>` | 讀取 `templates/` 的範本，產生色票和字型規格 |
+| `node engine.js --add-slide <專案路徑> <版面代號> [頁碼]` | 從內建的 7 種參考版面複製一頁骨架 |
+| `node engine.js --list-user-images <專案路徑>` | 列出 `user_images/` 裡可用的照片 |
 
-## 版本紀錄
+## 限制
 
-版本號只記錄在 `package.json`，變更內容以 git commit 為準。
+- **不用 AI 生成圖片**：圖示和裝飾都由 AI 直接用 SVG 畫，照片要你自己提供。
+- **部分 SVG 效果不支援**：濾鏡、遮罩、裁切路徑等沒辦法轉成可編輯的 PowerPoint 物件，所以不使用。完整清單見 [docs/SVG_SAFE_SUBSET.md](docs/SVG_SAFE_SUBSET.md)。
+- **字型不會內嵌**：PPTX 只記錄字型名稱。在別台電腦打開時，對方沒有安裝同樣的字型就會被替換。
+- **成品對照截圖只限 Windows + PowerPoint**：其他平台請自己打開 PPTX 檢查。
+
+## 文件導覽
+
+- [SKILL.md](SKILL.md)：給 AI 讀的入口
+- [docs/](docs/)：AI 遵守的流程、設計規範、版面與圖示指南
+- [docs/dev/](docs/dev/)：維護轉換器時參考的 OOXML 資料
+
+## 授權
+
+[AGPL-3.0](LICENSE)。白話說明：
+
+- ✅ 任何人都可以免費使用，包括在工作上用它做簡報。
+- ✅ 可以修改，但修改後的版本若要分享或拿去提供服務，必須用同樣的授權公開原始碼。
+- ❌ 不能把它包進封閉的商業產品或付費服務裡，卻不公開原始碼。
+- 用它做出來的簡報屬於你自己，不受這個授權限制。
