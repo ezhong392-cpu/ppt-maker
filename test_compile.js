@@ -46,6 +46,7 @@ const SLIDES = {
   <g font-family="Courier New"><text x="100" y="600" font-size="48" fill="#000000">InheritedText</text></g>
   <text x="100" y="750" font-family="sans-serif" font-size="48" fill="#000000">GenericText</text>
   <text x="100" y="900" font-size="48" fill="#000000" fill-opacity="0.06">FadedText</text>
+  <text x="100" y="1000" font-size="48" font-weight="bold" fill="#000000">BoldRun <tspan font-weight="normal">NormalRun</tspan></text>
 </svg>`,
     // 第 3 頁：描邊
     slide_3: `${SVG_HEAD}
@@ -152,6 +153,12 @@ async function main() {
     assert.ok(findShapeWithText(slide2, 'FadedText').includes('<a:alpha val="6000"/>'), 'fill-opacity 0.06 的文字應輸出 alpha 6000');
     assert.ok(!findShapeWithText(slide2, 'ArialText').includes('<a:alpha'), '不透明文字不應加 alpha');
     console.log('✓ 文字透明度');
+
+    const mixedWeight = findShapeWithText(slide2, 'NormalRun');
+    const runOf = text => (mixedWeight.match(new RegExp(`<a:r>(?:(?!</a:r>)[\\s\\S])*>${text}</a:t>`)) || [''])[0];
+    assert.ok(runOf('BoldRun ').includes('b="1"'), '粗體 <text> 的文字應為粗體');
+    assert.ok(!runOf('NormalRun').includes('b="1"'), 'font-weight="normal" 的 <tspan> 不應繼承外層粗體');
+    console.log('✓ tspan 字重');
 
     // ─── 描邊 ───
     const line = sp => (sp.match(/<a:ln\b[^>]*>[\s\S]*?<\/a:ln>/) || [''])[0];

@@ -1231,11 +1231,13 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     text: run.text,
                     options: {
                         color: run.color,
-                        bold: run.bold || textInfo.bold,
+                        bold: run.bold !== undefined ? run.bold : textInfo.bold,
                         fontFace: run.fontFamily || textInfo.fontFamily || DEFAULT_FONT,
                         ...(textOpts.transparency ? { transparency: textOpts.transparency } : {})
                     }
                 }));
+                // pptxgenjs 會把外層 bold 套到每個 run，run 設 false 也蓋不掉；多段文字時字重只交給各個 run
+                delete textOpts.bold;
                 slide.addText(runs, textOpts);
             } else {
                 textOpts.color = textInfo.color !== 'none' ? textInfo.color : '000000';
