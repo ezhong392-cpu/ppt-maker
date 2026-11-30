@@ -2,9 +2,9 @@
 
 [繁體中文](README.md) | **English**
 
-Let AI build presentations you can **actually edit in PowerPoint**.
+**Compile SVG slide previews into native PowerPoint objects while preserving each slide’s layout and visual details.**
 
-Most AI slide tools give you either one flat image per slide or text boxes that fall apart once you open them. PPT-Maker has the AI design each slide on an SVG canvas (1920×1080) first, then compiles every shape, text block and gradient into native PowerPoint objects. Every element in the resulting `.pptx` can be selected, retyped, recolored and moved.
+PPT-Maker has the AI design each slide on a 1920×1080 SVG canvas. Once you approve the preview, the compiler turns text, shapes, and vector paths into individual PowerPoint objects, preserving their placement, colors, and gradient fills. Open the `.pptx` to select objects individually, edit text, change fills, or move elements.
 
 <!-- TODO: add a screenshot of an object being selected in PowerPoint, to show the output is editable -->
 
