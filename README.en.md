@@ -6,7 +6,24 @@ Let AI build presentations you can **actually edit in PowerPoint**.
 
 Most AI slide tools give you either one flat image per slide or text boxes that fall apart once you open them. PPT-Maker has the AI design each slide on an SVG canvas (1920×1080) first, then compiles every shape, text block and gradient into native PowerPoint objects. Every element in the resulting `.pptx` can be selected, retyped, recolored and moved.
 
-<!-- TODO: add 2–3 screenshots (design SVG vs. the same slide opened in PowerPoint) -->
+<!-- TODO: add a screenshot of an object being selected in PowerPoint, to show the output is editable -->
+
+## Examples
+
+Every image below is the finished deck opened in PowerPoint, not the design file.
+
+### Taiwan: bilingual, with illustrations and maps
+![Taiwan example deck](docs/images/example_taiwan.jpg)
+
+### Zero-Carbon City Grid: complex charts
+Sankey, combo, sunburst, radar and hex heatmap charts, all as editable native objects.
+![Zero-Carbon City Grid example deck](docs/images/example_diagrams.jpg)
+
+### Pour-Over Coffee 101: a clean everyday deck
+![Pour-Over Coffee example deck](docs/images/example_coffee.jpg)
+
+### Print-style illustrations: risograph, ink wash, woodcut, pop art, paper cut
+![Print-style illustration example deck](docs/images/example_print_styles.jpg)
 
 ## Features
 

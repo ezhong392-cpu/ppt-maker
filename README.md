@@ -6,7 +6,24 @@
 
 大部分 AI 做簡報的工具，產出的不是一整張圖片，就是排版跑掉的文字框。PPT-Maker 讓 AI 先在 SVG 畫布（1920×1080）上把每一頁設計好，再把每個形狀、文字、漸層一一轉成 PowerPoint 原生物件。拿到的 `.pptx` 每個元素都能點選、改字、換色、移動。
 
-<!-- TODO：放 2～3 張成品截圖（設計稿 vs. PowerPoint 打開後的樣子） -->
+<!-- TODO：放一張在 PowerPoint 裡點選物件的截圖，證明成品可以編輯 -->
+
+## 範例
+
+以下都是用 PowerPoint 打開成品後的實際畫面，不是設計稿。
+
+### 台灣 Taiwan：中英雙語、插畫與地圖
+![台灣 Taiwan 範例簡報](docs/images/example_taiwan.jpg)
+
+### 零碳城市能源網路：複雜圖表
+桑基圖、組合圖、旭日圖、雷達圖、六角熱區圖都是可以編輯的原生物件。
+![零碳城市能源網路範例簡報](docs/images/example_diagrams.jpg)
+
+### 手沖咖啡入門：簡潔的日常簡報
+![手沖咖啡入門範例簡報](docs/images/example_coffee.jpg)
+
+### 印刷風格插畫：孔版、水墨、木刻、普普、剪紙
+![印刷風格插畫範例簡報](docs/images/example_print_styles.jpg)
 
 ## 特色
 
