@@ -12,7 +12,7 @@ AI 在編寫 XML 時，必須根據下表決定是否需要在標籤中使用 `r
     *   **Presentation ➔ Slide Master**：簡報根節點必須顯式參照母片。
     *   **Presentation ➔ Slide**：簡報根節點必須顯式參照每一頁投影片。
     *   **Slide Master ➔ Slide Layout**：母片必須顯式參照其擁有的版面配置。
-    *   **Hyperlinks**：超連結必須顯式參照目標 URI。
+    *   **Hyperlinks**：網址與指定頁跳轉有明確關聯。相對跳頁與自訂放映可用 PowerPoint 動作字串，見 [放映導覽](../02_Context_Storage/show_navigation.md)。
 
 ### 隱式關聯 (Implicit Relationships)
 *   **特性**：在來源 XML 標籤內通常不需要寫 `r:id`，關係是透過節點標籤本身隱含定義的。
@@ -35,7 +35,7 @@ AI 在編寫 XML 時，必須根據下表決定是否需要在標籤中使用 `r
 > [!CAUTION]
 > **AI 安全守則**：
 > 1. 當產生投影片與母片索引時，請務必手動遞增 `rId` 並確保與 `.rels` 中的 ID 絕對匹配。
-> 2. 所有內部 XML 部件的 `TargetMode` 必須設為 `Internal`，否則 PowerPoint 會回報檔案損毀。
+> 2. 內部關聯可省略 `TargetMode`，預設為 `Internal`。相對路徑以來源部件所在目錄為基準。
 
 ---
 

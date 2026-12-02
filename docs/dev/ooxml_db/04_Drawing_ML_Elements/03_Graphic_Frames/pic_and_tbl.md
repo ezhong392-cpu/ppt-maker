@@ -21,8 +21,8 @@ Graphic Frame 是一個容器節點，用於封裝非純文字或幾何形狀的
   - `<a:txBody>`: 儲存格內的文字內容。
   - `<a:tcPr>`: 儲存格屬性（如邊框、填充、垂直對齊）。
 - **屬性**：
-  - `rowH`: 行高。
-  - `gridCol`: 欄寬度。
+  - `a:tr/@h` 指定列高，`a:tblGrid/a:gridCol/@w` 指定欄寬。
+- 原生表格的資料放在投影片 XML 的 `a:tbl` 中，直接修改儲存格就會改動該表格。圖表另有自己的內嵌工作簿，詳見 [圖表框架](../Advanced_Frames/advanced_frames.md)。
 
 ---
 
@@ -30,8 +30,8 @@ Graphic Frame 是一個容器節點，用於封裝非純文字或幾何形狀的
 
 這是一個最頂層的容器。
 - **`<a:graphicData uri="...">`**：
-  - 圖片：`http://schemas.openxmlformats.org/drawingml/2006/picture`
   - 表格：`http://schemas.openxmlformats.org/drawingml/2006/table`
+- 投影片的原生圖片通常是同一繪圖樹內獨立的 `p:pic`。
 
 > [!CAUTION]
 > **AI 安全守則**：

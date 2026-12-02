@@ -29,6 +29,10 @@ OOXML 定義了多種預設形狀，AI 應使用 `prst` 屬性來指定。
 
 ---
 
+## 原生連接線與物件識別
+
+編譯器把可編譯 SVG 物件的 `id` 寫成 PowerPoint 的 `p:cNvPr/@name`。各物件另有同頁唯一的數字 `p:cNvPr/@id`。原生直線為 `p:cxnSp`，兩端以 `p:cNvCxnSpPr` 下的 `a:stCxn`／`a:endCxn` 參照目標的數字 ID，`idx` 指定目標幾何上的連接點。自訂幾何的連接點由 `a:cxnLst` 定義。PowerPoint 已驗證拖動節點時連接線仍附著。
+
 ## 3. 形狀屬性 (Shape Properties - `<a:spPr>`)
 
 這是控制視覺效果的核心節點。

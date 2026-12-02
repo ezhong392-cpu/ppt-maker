@@ -25,9 +25,7 @@ AI 必須特別注意母片內的以下兩個結構：
 ## 3. 繼承影響
 
 - **全域性**：當你在 `p:sldMaster` 更改標題顏色為紅色，除非下層 Layout 有明確覆蓋，否則所有投影片標題都會變成紅色。
-- **PptxGenJS 關聯**：透過 `pres.defineSlideMaster()` 函式直接對應此 XML 結構。
-
-> [!CAUTION]
-> **AI 安全守則**：
-> 1. 母片必須與一個或多個 `sldLayout` 建立顯式關聯 (`r:id`)。
-> 2. `p:sldMaster` 中引用的主題編號 (`r:theme1`) 必須與 `theme.xml` 精確匹配，否則母片渲染會完全損毀。
+- 共用 Logo 存在母片的 `p:cSld/p:spTree`，以 `p:pic/p:blipFill/a:blip/@r:embed` 解析母片的圖片關聯。母片、版面和頁面由各自的 `.rels` 串接，詳見 [多套母片與匯入](master_package.md)。
+- 母片、版面或投影片的原生背景是 `p:cSld` 內、`p:spTree` 前的 `p:bg/p:bgPr`，可使用 `a:solidFill` 或 `a:gradFill`。使用母片或版面背景時，編譯器會移除頁面原有的背景節點，讓下層繼承。
+- 母片與版面以 `p:hf` 設定日期、頁尾與投影片編號，對應的預留位置類型為 `dt`、`ftr`、`sldNum`。投影片編號的文字使用 `a:fld type="slidenum"`。
+- 段落預設由 `p:txStyles/p:titleStyle` 和 `p:bodyStyle` 的 `a:lvl1pPr` 至 `a:lvl9pPr` 提供，頁內 `a:pPr/@lvl` 從 0 起算。頁內字型或段落屬性若有直接設定，會影響繼承結果。

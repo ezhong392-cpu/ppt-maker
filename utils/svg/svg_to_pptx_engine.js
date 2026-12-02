@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { addNativeDataObject } = require('./native_data_objects');
 
 // SVG 文字未宣告 font-family 時使用的預設字型
 const DEFAULT_FONT = 'Microsoft JhengHei';
@@ -601,6 +602,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
         const svgChildrenArray = Array.from(svg.children);
         const results = [];
+        const placeholders = [];
+        let masterPreview = false;
 
         function traverse(node) {
             const tagName = node.tagName ? node.tagName.toLowerCase() : '';
@@ -608,6 +611,41 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
             const grp = tagName === 'text' ? null : getImmediateGroup(node);
             const groupId = grp ? (grp.id || 'grp_' + svgChildrenArray.indexOf(grp)) : null;
+            const sourceId = node.id;
+
+            if (node.hasAttribute('data-pptx-master-preview')) {
+                masterPreview = true;
+                return;
+            }
+            if (node.hasAttribute('data-pptx-placeholder')) {
+                const role = node.getAttribute('data-pptx-placeholder');
+                const children = Array.from(node.children);
+                const lines = children.length && role === 'body' && children.every(child =>
+                    child.localName === 'tspan' && child.children.length === 0) &&
+                    Array.from(node.childNodes).every(child => child.nodeType !== 3 || !child.textContent.trim());
+                const paragraphs = children.length ? children.map(child => ({
+                    text: child.textContent.trim(), level: Number(child.getAttribute('data-pptx-level') || '1')
+                })) : [{ text: node.textContent.trim(), level: 1 }];
+                placeholders.push({
+                    role, paragraphs,
+                    valid: tagName === 'text' && node.parentElement === svg && (!children.length || lines)
+                });
+                return;
+            }
+
+            if (node.hasAttribute('data-pptx-native')) {
+                results.push({
+                    tagName: 'native-data', sourceId,
+                    nativeType: node.getAttribute('data-pptx-native'),
+                    validGroup: tagName === 'g' && node.parentElement === svg &&
+                        window.getComputedStyle(node).transform === 'none',
+                    metadata: Array.from(node.children).filter(child => child.localName === 'metadata')
+                        .map(child => child.textContent),
+                    origin: { x: mapX(0), y: mapY(0) },
+                    scale: { x: mapW(1), y: mapH(1) }
+                });
+                return;
+            }
 
             // ─── 源頭阻絕 (Fail-Fast) ───
             const forbiddenTags = ['filter', 'pattern', 'mask', 'clippath'];
@@ -694,6 +732,26 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
             const dashArray = node.getAttribute('stroke-dasharray') || style.strokeDasharray || 'none';
             let isDashed = (dashArray !== 'none' && dashArray.trim() !== '');
+
+            if (tagName === 'line' && (node.hasAttribute('data-pptx-from') || node.hasAttribute('data-pptx-to'))) {
+                const matrix = getAbsoluteCTM(node);
+                const point = (x, y) => {
+                    const pt = new DOMPoint(x.baseVal.value, y.baseVal.value).matrixTransform(matrix);
+                    return { x: mapXFromViewport(pt.x), y: mapYFromViewport(pt.y) };
+                };
+                const start = point(node.x1, node.y1);
+                const end = point(node.x2, node.y2);
+                results.push({
+                    tagName: 'connector', sourceId, groupId,
+                    from: node.getAttribute('data-pptx-from'), to: node.getAttribute('data-pptx-to'),
+                    topLevel: node.parentElement === svg, start, end,
+                    x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
+                    w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y),
+                    fill: 'none', stroke, strokeWidth, strokeOpacity, isDashed, lineCap,
+                    solidStroke: !rawStrokeSrc.startsWith('url(')
+                });
+                return;
+            }
 
             let d = '';
             let isPathType = false;
@@ -814,7 +872,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         w: maxX - minX,
                         h: maxY - minY,
                         transparency: Math.round((1 - opacity) * 100),
-                        groupId
+                        groupId,
+                        sourceId
                     });
                 }
             }
@@ -931,7 +990,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         textAnchor
                     },
                     textRuns,
-                    groupId
+                    groupId,
+                    sourceId
                 });
             } 
             else if (isPathType && d) {
@@ -1022,7 +1082,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         `<a:avLst/>` +
                         `<a:gdLst/>` +
                         `<a:ahLst/>` +
-                        `<a:cxLst/>` +
+                        `<a:cxnLst/>` +
                         `<a:rect l="0" t="0" r="${wInt}" b="${hInt}"/>` +
                         `<a:pathLst>` +
                         `<a:path w="${wInt}" h="${hInt}" fill="norm">${ooxmlCmdsXml}</a:path>` +
@@ -1049,7 +1109,12 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     lineCap,
                     lineJoinXml,
                     isCirclePreset,
-                    groupId
+                    groupId,
+                    sourceId,
+                    isConnectionTarget: node.parentElement === svg &&
+                        (tagName === 'rect' || tagName === 'circle' || tagName === 'ellipse') &&
+                        (dashArray === 'none' || !dashArray.trim()) && !isRotated &&
+                        matrix.a > 0 && matrix.d > 0 && maxX > minX && maxY > minY
                 });
             }
 
@@ -1062,7 +1127,10 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
         return {
             viewBox: { width: svgW, height: svgH },
-            elements: results
+            elements: results,
+            placeholders,
+            masterPreview,
+            invalidConnectorTag: svg.querySelector('[data-pptx-from]:not(line), [data-pptx-to]:not(line)')?.localName
         };
     }, layout); // 傳遞 layout 參數進瀏覽器環境
 
@@ -1074,7 +1142,21 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
     }
 
     if (!parsedData || !parsedData.elements) {
-        return { replacements: {}, shapeCount: 0, nextPathCount: startPathCount };
+        return { replacements: {}, objectNames: new Map(), connections: [], placeholders: new Map(),
+            shapeCount: 0, nextPathCount: startPathCount };
+    }
+    if (parsedData.invalidConnectorTag) {
+        throw new Error(`${svgPath}: 連接線屬性只能用在 <line>，目前用在 <${parsedData.invalidConnectorTag}>。`);
+    }
+    const placeholders = new Map();
+    for (const { role, paragraphs, valid } of parsedData.placeholders) {
+        if (!valid || !['title', 'body'].includes(role) || placeholders.has(role)) {
+            throw new Error(`${svgPath}: 母片預留位置須為頂層 <text>。title、body 各一個，分段時只可在 body 使用純文字 <tspan>。`);
+        }
+        if (paragraphs.some(({ level }) => !Number.isInteger(level) || level < 1 || level > 9)) {
+            throw new Error(`${svgPath}: data-pptx-level 須為 1 至 9 的整數。`);
+        }
+        placeholders.set(role, paragraphs);
     }
 
     // 3. 一一對應並生成 PowerPoint 原生物件
@@ -1089,17 +1171,31 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
     const toInH = (h) => Math.max(0.005, h * H_IN / H_PX);
 
     const replacements = {};
+    const objectNames = new Map();
+    const targetNames = new Map();
+    const connectors = [];
     let pathCount = startPathCount;
     let shapeCount = 0;
 
     for (let index = 0; index < parsedData.elements.length; index++) {
         const elem = parsedData.elements[index];
         const { tagName, x, y, w, h, fill, stroke, strokeWidth, textInfo, textRuns, custGeomXml, isGradient, gradientInfo, fillOpacity, strokeOpacity, isDashed, groupId } = elem;
+        const previousShapeCount = shapeCount;
 
         // 加強版命名：結合 elementId 確保全域唯一性，並保留 GRP_ 標記供群組化
         let finalObjectName = groupId ? `GRP_${elementId}_${groupId}_MEMBER_${index}` : `ITEM_${elementId}_${index}`;
         if (isGradient && gradientInfo && gradientInfo.typeGradient === 'radial') {
             finalObjectName += `_RADIALGRAD_`;
+        }
+        if (tagName === 'native-data') {
+            if (!elem.validGroup) {
+                throw new Error(`${svgPath} #${elem.sourceId}: data-pptx-native 須標記未套用 transform 的頂層 <g>。`);
+            }
+            addNativeDataObject(slide, pres, elem, { W_PX, H_PX, W_IN, H_IN },
+                finalObjectName, svgPath, DEFAULT_FONT);
+            objectNames.set(finalObjectName, elem.sourceId);
+            shapeCount++;
+            continue;
         }
 
         const shapeOpts = {
@@ -1115,6 +1211,9 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
         const maxAllowedH = H_IN * 2.0;
         const isFullPageBg = Math.abs(w - W_PX) < 50 && Math.abs(h - H_PX) < 50;
         if (!isFullPageBg && (shapeOpts.w > maxAllowedW || shapeOpts.h > maxAllowedH)) {
+            if (tagName === 'connector') {
+                throw new Error(`${svgPath}: 連接線 ${elem.sourceId || index + 1} 超出轉換尺寸限制。`);
+            }
             console.warn(`  [BOUNDARY GUARD] ${finalObjectName} 尺寸超出投影片 (${shapeOpts.w} x ${shapeOpts.h} IN)，已自動略過`);
             continue;
         }
@@ -1154,7 +1253,20 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
         }
 
         // 3.1 文字元素 (text)
-        if (tagName === 'text' && textInfo) {
+        if (tagName === 'connector') {
+            if (!elem.topLevel || stroke === 'none' || !(strokeWidth > 0) || !elem.solidStroke) {
+                throw new Error(`${svgPath}: 連接線 ${elem.sourceId || index + 1} 必須是頂層 <line> 並設定實色描邊。`);
+            }
+            if (w === 0 && h === 0) {
+                throw new Error(`${svgPath}: 連接線 ${elem.sourceId || index + 1} 的起點與終點重合。`);
+            }
+            slide.addShape(pres.ShapeType.line, {
+                ...shapeOpts, w: toInX(w), h: toInY(h),
+                flipH: elem.end.x < elem.start.x, flipV: elem.end.y < elem.start.y
+            });
+            connectors.push({ ...elem, objectName: shapeOpts.objectName });
+            shapeCount++;
+        } else if (tagName === 'text' && textInfo) {
             const fontSizePt = Math.max(8, textInfo.fontSize * 0.5); // 將 px 轉 pt，通常為 0.5 倍
             
             let alignVal = 'left';
@@ -1243,6 +1355,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 textOpts.color = textInfo.color !== 'none' ? textInfo.color : '000000';
                 slide.addText(textInfo.content, textOpts);
             }
+            shapeOpts.objectName = textObjectName;
             shapeCount++;
         }
         
@@ -1330,9 +1443,65 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 console.warn(`  [SVG Engine] ⚠️ 圖片資源不存在，跳過: ${elem.href}`);
             }
         }
+
+        if (elem.sourceId && shapeCount > previousShapeCount) {
+            objectNames.set(shapeOpts.objectName, elem.sourceId);
+            const targets = targetNames.get(elem.sourceId) || [];
+            targets.push({
+                x, y, w, h, objectName: shapeOpts.objectName,
+                isConnectionTarget: elem.isConnectionTarget,
+                isCirclePreset: elem.isCirclePreset
+            });
+            targetNames.set(elem.sourceId, targets);
+        }
     }
 
-    return { replacements, shapeCount, nextPathCount: pathCount };
+    const sites = {
+        top: { x: 0.5, y: 0, custom: 0, ellipse: 0 },
+        left: { x: 0, y: 0.5, custom: 1, ellipse: 2 },
+        bottom: { x: 0.5, y: 1, custom: 2, ellipse: 4 },
+        right: { x: 1, y: 0.5, custom: 3, ellipse: 6 }
+    };
+    const customSites = '<a:cxnLst>' +
+        '<a:cxn ang="3cd4"><a:pos x="hc" y="t"/></a:cxn>' +
+        '<a:cxn ang="cd2"><a:pos x="l" y="vc"/></a:cxn>' +
+        '<a:cxn ang="cd4"><a:pos x="hc" y="b"/></a:cxn>' +
+        '<a:cxn ang="0"><a:pos x="r" y="vc"/></a:cxn></a:cxnLst>';
+    const connections = connectors.map(connector => {
+        const label = connector.sourceId || connector.objectName;
+        const resolve = (reference, point) => {
+            const endpoint = /^(.*):(top|left|bottom|right)$/.exec(reference || '');
+            if (!endpoint || !endpoint[1]) {
+                throw new Error(`${svgPath}: 連接線 ${label} 的端點須使用「物件ID:top|left|bottom|right」。`);
+            }
+            const [, sourceId, side] = endpoint;
+            const targets = targetNames.get(sourceId);
+            const target = targets?.[0];
+            if (targets?.length !== 1 || !target.isConnectionTarget) {
+                throw new Error(`${svgPath}: 連接線 ${label} 的端點 ${reference} 須指向同頁唯一且可連接的頂層矩形、圓形或橢圓形。`);
+            }
+            const site = sites[side];
+            const expectedX = target.x + target.w * site.x;
+            const expectedY = target.y + target.h * site.y;
+            if (Math.hypot(point.x - expectedX, point.y - expectedY) > 1) {
+                throw new Error(`${svgPath}: 連接線 ${label} 的 SVG 線端未對齊 ${reference}。請將端點放在該邊中央。`);
+            }
+            if (!target.isCirclePreset) {
+                const replacement = replacements[target.objectName];
+                replacement.custGeomXml = replacement.custGeomXml.replace('<a:cxnLst/>', customSites);
+            }
+            return { objectName: target.objectName, index: target.isCirclePreset ? site.ellipse : site.custom };
+        };
+        return {
+            objectName: connector.objectName,
+            lineCap: connector.lineCap,
+            start: resolve(connector.from, connector.start),
+            end: resolve(connector.to, connector.end)
+        };
+    });
+
+    return { replacements, objectNames, connections, placeholders, masterPreview: parsedData.masterPreview,
+        shapeCount, nextPathCount: pathCount };
 }
 
 module.exports = {

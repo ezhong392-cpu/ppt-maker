@@ -7,6 +7,8 @@ const fs = require('fs');
 const path = require('path');
 const JSZip = require('jszip');
 const { arcToCubicCurves } = require('./svg_path_utils');
+const { applySlideMaster } = require('../pptx/slide_master');
+const { applySlideShow } = require('../pptx/slide_show');
 
 /**
  * 將 SVG path `d` 屬性字串 Token 化並解析為絕對座標指令陣列
@@ -447,7 +449,60 @@ function applyLineStyle(spXml, { strokeGradXml, lineCap, lineJoinXml }) {
     });
 }
 
-async function postProcessPptx(pptxPath, replacements) {
+function escapeXmlAttribute(value) {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
+        .replace(/\r/g, '&#13;').replace(/\n/g, '&#10;').replace(/\t/g, '&#9;');
+}
+
+function applyObjectNamesAndConnections(xml, { objectNames, connections }) {
+    const propsPattern = /(<p:cNvPr id="(\d+)" name=")([^"]*)(")/g;
+    const shapeIds = new Map();
+    const connectorNames = new Map(connections.map(connection => [connection.objectName, connection]));
+    let maxShapeId = 0;
+    for (const [, , id, name] of xml.matchAll(propsPattern)) {
+        shapeIds.set(name, id);
+        maxShapeId = Math.max(maxShapeId, Number(id));
+    }
+
+    // PptxGenJS 用頁碼推算表格 ID，可能與同頁形狀或圖表 ID 重複。
+    xml = xml.replace(/<p:graphicFrame>[\s\S]*?<\/p:graphicFrame>/g, frame => {
+        if (!frame.includes('<a:tbl>')) return frame;
+        return frame.replace(/<p:cNvPr id="\d+" name="([^"]*)"/, (match, name) =>
+            objectNames.has(name) ? `<p:cNvPr id="${++maxShapeId}" name="${name}"` : match
+        );
+    });
+
+    if (connections.length) {
+        xml = xml.replace(/<p:sp>[\s\S]*?<\/p:sp>/g, shape => {
+            const name = /<p:cNvPr [^>]* name="([^"]*)"/.exec(shape)?.[1];
+            const connection = connectorNames.get(name);
+            if (!connection) return shape;
+            const startId = shapeIds.get(connection.start.objectName);
+            const endId = shapeIds.get(connection.end.objectName);
+            const properties = shape.match(/<p:cNvPr\b[^>]*\/>|<p:cNvPr\b[^>]*>[\s\S]*?<\/p:cNvPr>/)?.[0];
+            const shapeProperties = shape.match(/<p:spPr>[\s\S]*?<\/p:spPr>/)?.[0];
+            if (!startId || !endId || !properties || !shapeProperties) {
+                throw new Error(`無法在 PPTX 中建立連接線：${objectNames.get(name) || name}`);
+            }
+            connectorNames.delete(name);
+            const lineProperties = applyLineStyle(shapeProperties, connection)
+                .replace('prst="line"', 'prst="straightConnector1"');
+            return '<p:cxnSp><p:nvCxnSpPr>' + properties + '<p:cNvCxnSpPr>' +
+                `<a:stCxn id="${startId}" idx="${connection.start.index}"/>` +
+                `<a:endCxn id="${endId}" idx="${connection.end.index}"/>` +
+                '</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>' + lineProperties + '</p:cxnSp>';
+        });
+        if (connectorNames.size) throw new Error('PPTX 缺少連接線佔位物件。');
+    }
+
+    const names = new Map([...objectNames].map(([name, sourceId]) => [escapeXmlAttribute(name), escapeXmlAttribute(sourceId)]));
+    return xml.replace(propsPattern, (match, prefix, id, name, suffix) =>
+        names.has(name) ? prefix + names.get(name) + suffix : match
+    );
+}
+
+async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(), master = null, show = null) {
     if (!fs.existsSync(pptxPath)) {
         throw new Error(`PPTX file not found: ${pptxPath}`);
     }
@@ -547,12 +602,26 @@ async function postProcessPptx(pptxPath, replacements) {
             }
         }
 
+        const objects = slideObjects.get(slideFile);
+        if (objects) {
+            xmlContent = applyObjectNamesAndConnections(xmlContent, objects);
+            slideModified = true;
+        }
+
         if (slideModified) {
             zip.file(slideFile, xmlContent);
             slideModifiedTotal = true;
         }
     }
 
+    if (master) {
+        await applySlideMaster(zip, master);
+        slideModifiedTotal = true;
+    }
+    if (show) {
+        await applySlideShow(zip, show);
+        slideModifiedTotal = true;
+    }
     if (slideModifiedTotal) {
         const updatedBuffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
         fs.writeFileSync(pptxPath, updatedBuffer);

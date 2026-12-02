@@ -14,6 +14,8 @@
   - `idx`: 數列索引。
   - `order`: 繪圖順序。
 
+目前編譯的柱狀圖與折線圖以 `a:graphicData/c:chart/@r:id` 解析投影片 `.rels` 的 `chart` 關聯。`c:chartSpace/c:externalData/@r:id` 則解析 **圖表自己的 `.rels`**，透過內部 `package` 關聯指向 `ppt/embeddings/` 內的 XLSX。繪圖保留類別與數值快取，PowerPoint 的「編輯資料」則開啟內嵌工作簿。已驗證修改工作簿後圖表更新，以及儲存重開後仍可編輯。
+
 ---
 
 ## 2. 關係圖形 (SmartArt - `<d:dataModel>`)
@@ -34,5 +36,5 @@ SmartArt 在 OOXML 中分為 `data`, `layout`, `style`, `color` 四個部件。
 
 > [!CAUTION]
 > **AI 安全守則**：
-> 1. 當需要生成圖表時，AI 必須校核 `chartN.xml.rels` 中的 `r:id` 是否正確關聯到 `presentation.xml.rels`。
+> 1. 請依 `r:id` 的來源 XML 檢查該部件自己的 `.rels`。
 > 2. SmartArt 的結構非常容易出錯，AI 應優先考慮使用 `pptxgenjs` 的內建 API 封裝，而非手動拼貼 XML。

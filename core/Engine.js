@@ -9,10 +9,32 @@ const path = require('path');
 const PptxGenJS = require('pptxgenjs');
 const SvgPptxEngine = require('../utils/svg/svg_to_pptx_engine');
 const { postProcessPptx } = require('../utils/svg/svg_to_ooxml');
+const { readSlideMaster } = require('../utils/pptx/slide_master');
+const { readShowConfig, verifyShowObjects } = require('../utils/pptx/slide_show');
 const SvgAiPreprocessor = require('../utils/svg/svg_ai_preprocessor');
 const PptxHealthChecker = require('../utils/pptx/pptx_health_checker');
 const PptxAutoPatcher = require('../utils/pptx/pptx_auto_patcher');
 const { lintSlides } = require('../utils/lint/design_linter');
+
+function readSpeakerNotes(svgPath) {
+    const notesPath = path.join(path.dirname(svgPath), '..', 'notes', `${path.parse(svgPath).name}.txt`);
+    let notes;
+    try {
+        const bytes = fs.readFileSync(notesPath);
+        notes = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch (error) {
+        if (error.code === 'ENOENT') return '';
+        if (error.code === 'ERR_ENCODING_INVALID_ENCODED_DATA') {
+            throw new Error(`講者備忘稿必須以 UTF-8 儲存: ${notesPath}`, { cause: error });
+        }
+        throw error;
+    }
+
+    if (/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(notes)) {
+        throw new Error(`講者備忘稿含有 XML 不支援的字元: ${notesPath}`);
+    }
+    return notes.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+}
 
 class Engine {
     constructor() {
@@ -217,19 +239,29 @@ class Engine {
         const pres = new PptxGenJS();
         pres.defineLayout({ name: 'WIDE_16_9', width: 13.33, height: 7.5 });
         pres.layout = 'WIDE_16_9';
+        const layout = { x_px: 0, y_px: 0, w_px: 1920, h_px: 1080 };
+        const slideLayout = { W_IN: 13.33, H_IN: 7.5, W_PX: 1920, H_PX: 1080 };
+        const projectPath = path.dirname(path.dirname(slideSvgs[0]));
+        const show = readShowConfig(projectPath, slideSvgs);
+        const master = await readSlideMaster(projectPath, slideSvgs, slideLayout);
+        if (master) {
+            for (const { token } of master.layouts.values()) {
+                if (token) pres.defineSlideMaster({ title: token });
+            }
+        }
 
         const replacements = {};
+        const slideObjects = new Map();
         let pathCount = 0;
 
         fs.mkdirSync(path.dirname(outPptx), { recursive: true });
         try {
             for (let i = 0; i < slideSvgs.length; i++) {
                 const svgPath = slideSvgs[i];
-                const slide = pres.addSlide();
+                const stem = path.parse(svgPath).name;
+                const customLayout = master?.bySlide.get(stem);
+                const slide = pres.addSlide(customLayout?.token ? { masterName: customLayout.token } : undefined);
                 slide.background = { color: 'FFFFFF' };
-
-                const layout = { x_px: 0, y_px: 0, w_px: 1920, h_px: 1080 };
-                const slideLayout = { W_IN: 13.33, H_IN: 7.5, W_PX: 1920, H_PX: 1080 };
 
                 console.log(`  📄 正在解構第 ${i + 1} 頁 SVG 幾何圖元與文字節點...`);
                 const res = await SvgPptxEngine.convertSvgToSlide(
@@ -242,9 +274,28 @@ class Engine {
                     `SLIDE_${i + 1}`,
                     pathCount
                 );
+                if (!customLayout && (res.placeholders?.size || res.masterPreview)) {
+                    throw new Error(`${svgPath}: 請先在 master.json 的 slides 指定版面，才能使用母片標記。`);
+                }
+                if (customLayout) {
+                    for (const [role, paragraphs] of res.placeholders) {
+                        if (!customLayout[role]) throw new Error(`${svgPath}: 版面缺少 ${role} 預留位置。`);
+                        const available = customLayout.owner?.paragraphs[role]?.length || 1;
+                        if (paragraphs.some(({ level }) => level > available)) {
+                            throw new Error(`${svgPath}: ${role} 段落層級超出 master.json 的設定。`);
+                        }
+                    }
+                    master.pages.set(i + 1, { layout: customLayout, content: res.placeholders });
+                }
 
+                verifyShowObjects(show, stem, res.objectNames);
                 Object.assign(replacements, res.replacements);
+                if (res.objectNames?.size || res.connections?.length) {
+                    slideObjects.set(`ppt/slides/slide${i + 1}.xml`, res);
+                }
                 pathCount = res.nextPathCount;
+                const notes = readSpeakerNotes(svgPath);
+                if (notes.trim()) slide.addNotes(notes);
                 console.log(`  ✅ 第 ${i + 1} 頁已解構完成，共生成 ${res.shapeCount || Object.keys(res.replacements || {}).length} 個 PPT 原生物件！`);
             }
 
@@ -255,9 +306,9 @@ class Engine {
         }
         
         // 執行 OOXML DrawingML 幾何替換注入 (custGeom / gradFill)
-        if (Object.keys(replacements).length > 0) {
+        if (Object.keys(replacements).length > 0 || slideObjects.size > 0 || master || show) {
             console.log(`💉 正在執行 OpenXML DrawingML 向量幾何注入...`);
-            await postProcessPptx(outPptx, replacements);
+            await postProcessPptx(outPptx, replacements, slideObjects, master, show);
         }
 
         console.log(`🎉 [OOXML Engine] 原生可編輯 PPTX 編譯完成: ${outPptx}`);

@@ -3,6 +3,7 @@
 本層級定義了投影片以外的所有靜態 Context。
 
 ## 核心文檔
+- [放映導覽、章節、隱藏頁與自訂放映](show_navigation.md)
 - **[presentation_props.md](presentation_props.md)**: 
   - `presentationPr` (根元素) 及其子標籤。
 - **[theme_master.md](theme_master.md)**: 

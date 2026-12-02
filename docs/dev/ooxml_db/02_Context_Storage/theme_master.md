@@ -1,6 +1,6 @@
 # [02] 主題母片 (Theme Master) - theme.xml
 
-`theme.xml` 位於 `/ppt/theme/` 目錄，是簡報所有視覺風格、色盤、字體體系及圖形格式的單一真理來源 (SSOT)。
+主題部件位於 `ppt/theme/`，由使用它的母片透過 `.rels` 參照。同一份簡報可有多套獨立主題。
 
 ## 1. 根元素與命名空間 (Root Element)
 
@@ -27,9 +27,8 @@ AI 必須理解此標籤內部的三個核心方案：
 
 ## 3. PptxGenJS 關聯與自動化
 
-在 `PptxGenJS` 中，雖然沒有直接編輯 `theme.xml` 的 API，但你能透過定義母片時的色彩物件與 `theme` 屬性來間接生成。若要進行深度的企業識別 (CI) 定對，建議建立自定義的 `THEME_CONTEXT.json` 並映射至上述 scheme。
+- 換主題色時，PowerPoint 重新解析 `a:schemeClr`。編譯器只把明確綁定且 RGB 相符的 `a:srgbClr` 改為色槽參照，保留透明度等子元素。綁定範圍依所屬母片，涵蓋版面、投影片和該頁關聯的圖表。
+- 標題和內文分別以 `+mj-lt`／`+mj-ea` 與 `+mn-lt`／`+mn-ea` 參照主題字型。主題同時填入 `a:ea` 及 `Hant`、`Hans` 的字型對應。
+- `a:fmtScheme/a:effectStyleLst` 提供效果槽。原生母片或版面矩形用 `p:style/a:effectRef/@idx` 參照第 1–3 槽。目前效果使用 `a:outerShdw`，空槽為空的 `a:effectLst`。長度由 pt 轉為 EMU，角度為每度 60,000 單位。
 
-> [!CAUTION]
-> **AI 安全守則**：
-> 1. 當你更新投影片物件的 `color: "Acc1"` 時，這是在參照主題中的 `Accent 1` 色彩。若 `theme.xml` 損毀，所有引用該顏色標籤的物件都會變成灰色。
-> 2. `theme.xml` 必須與 `presentation.xml` 建立正確的關係，否則整個簡報的顏色與字體會恢復為預設的 Calibri 與黑白色。
+桌面 PowerPoint 已驗證更換色票後母片、版面、頁面、表格與圖表的綁定色會更新，更換中英主題字型後標題和內文仍保有段落層級。

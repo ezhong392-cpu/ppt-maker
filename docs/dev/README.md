@@ -2,7 +2,7 @@
 
 本資料夾給**維護轉換器程式**的人參考，製作簡報的 AI 不需要閱讀。
 
-- `ooxml_db/`：OOXML 結構、DrawingML 元素與單位換算筆記。
+- [OOXML 資料庫](ooxml_db/INDEX.md)記錄部件結構、封裝關聯、單位換算與 PowerPoint 相容性。日常製作簡報所需的 SVG／JSON 用法見 [PPTX 進階功能指南](../PPTX_ADVANCED_FEATURES.md)。
 - `pptxgenjs-api.md`：pptxgenjs API 速查。
 
 ## 維護用指令

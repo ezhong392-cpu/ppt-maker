@@ -19,6 +19,10 @@
 ### 2. 允許的樣式屬性
 - **填色與描邊**：`fill`, `stroke`, `stroke-width`, `opacity`, `fill-opacity`, `stroke-opacity`。
 - **線條樣式**：`stroke-dasharray`、`stroke-linecap`、`stroke-linejoin`、`stroke-miterlimit`。
+- **物件識別與原生連接線**：可編譯元素的 `id` 會成為 PowerPoint 物件名稱。在頂層 `<line>` 可加 `data-pptx-from` 和 `data-pptx-to` 固定兩端。支援範圍與範例見[物件識別與原生連接線](PPTX_ADVANCED_FEATURES.md#物件識別與原生連接線)。
+- **放映連結**：用可編譯 SVG 物件的 `id` 在專案 `show.json` 設定點擊動作。範例見[放映導覽與自訂放映](PPTX_ADVANCED_FEATURES.md#放映導覽與自訂放映)。
+- **原生表格與圖表**：以頂層 `<g data-pptx-native="table|column|line">` 標記資料物件，內含一個 `<metadata>` 資料節點及 SVG 預覽圖元。格式見[原生表格與可編輯資料的圖表](PPTX_ADVANCED_FEATURES.md#原生表格與可編輯資料的圖表)。
+- **母片版面**：在使用 `master.json` 版面的 SVG 上，頂層 `<text>` 可標記 `data-pptx-placeholder="title"` 或 `"body"`。內文可用純文字 `<tspan data-pptx-level="2">` 等標記分段及層級。Logo、頁尾及項目符號等母片預覽圖元可加 `data-pptx-master-preview`。格式見[投影片母片與具名版面](PPTX_ADVANCED_FEATURES.md#投影片母片與具名版面)與[中英主題字型與段落樣式](PPTX_ADVANCED_FEATURES.md#中英主題字型與段落樣式)。
 - **描邊漸層**：`stroke="url(#漸層ID)"`，線性與放射漸層皆可。
 - **文字樣式**：`font-family`, `font-size`, `font-weight="bold"` 或 `normal`, `text-anchor`。
 

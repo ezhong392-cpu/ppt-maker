@@ -8,10 +8,11 @@ PowerPoint 不僅包含投影片內容，還包含用於講師提示與列印輸
 - **關聯機制**：
   - `slideN.xml` ➔ `notesSlideN.xml` (Relationship Type: `.../notesSlide`)
   - `notesSlideN.xml` ➔ `notesMaster.xml` (Relationship Type: `.../notesMaster`)
+  - `notesSlideN.xml` 也以 `.../slide` 關聯指回原投影片。
 - **結構區塊**：
   - `<p:cSld>`: 包含繪圖樹 (`spTree`)。
   - `<p:ph type="body"/>`: 核心屬性，存放講師要看的文字內容。
-  - `<p:ph type="sldImg"/>`: 存放該投影片縮圖的佔位符。
+  - `<p:ph type="sldImg"/>`: 提供 PowerPoint 顯示關聯投影片的預留位置。
 
 ---
 
@@ -32,4 +33,4 @@ PowerPoint 不僅包含投影片內容，還包含用於講師提示與列印輸
 
 > [!IMPORTANT]
 > **AI 除錯提示**：
-> 在 `PptxGenJS` 中，使用 `slide.addNotes("...")` 時，引擎會自動處理 `notesSlide` 的 生成。但在手動解析 XML 時，請確保 `rId` 指向正確的媒體 ID，否則投影片縮圖將無法在備忘錄中顯示。
+> 編譯器以 SVG 檔名配對文字檔，透過 `slide.addNotes()` 寫入。除錯時從投影片的 `.rels` 追到 `p:notes`，再檢查 `body` 預留位置下的文字。回歸測試涵蓋跳號、空白頁、UTF-8 與換行。

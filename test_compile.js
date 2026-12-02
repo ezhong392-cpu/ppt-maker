@@ -10,6 +10,7 @@ const os = require('os');
 const path = require('path');
 const assert = require('assert');
 const JSZip = require('jszip');
+const { parseStringPromise } = require('xml2js');
 const Engine = require('./core/Engine');
 
 const SVG_HEAD = '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">';
@@ -48,8 +49,8 @@ const SLIDES = {
   <text x="100" y="900" font-size="48" fill="#000000" fill-opacity="0.06">FadedText</text>
   <text x="100" y="1000" font-size="48" font-weight="bold" fill="#000000">BoldRun <tspan font-weight="normal">NormalRun</tspan></text>
 </svg>`,
-    // 第 3 頁：描邊
-    slide_3: `${SVG_HEAD}
+    // 第 3 張投影片（檔名跳號，驗證依檔名綁定講稿）：描邊
+    slide_8: `${SVG_HEAD}
   <defs>
     <linearGradient id="sg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#A1A1A1"/><stop offset="1" stop-color="#A2A2A2"/></linearGradient>
     <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B1B1B1"/><stop offset="1" stop-color="#B2B2B2"/></linearGradient>
@@ -65,6 +66,24 @@ const SLIDES = {
   <circle cx="1500" cy="600" r="200" fill="none" stroke="url(#cg)" stroke-width="16"/>
   <polygon points="1200,850 1400,850 1300,1000" fill="url(#fl)" stroke="#D3D3D3" stroke-width="4"/>
   <polygon points="1500,850 1700,850 1600,1000" fill="url(#fr)" stroke="#E3E3E3" stroke-width="4"/>
+  <line id="review-link" x1="380" y1="950" x2="180" y2="950" stroke="#325E73" stroke-width="4"
+        data-pptx-from="review:left" data-pptx-to="prepare&amp;send:right"/>
+  <rect id="prepare&amp;send" x="80" y="910" width="100" height="80" rx="12" fill="#467B72"/>
+  <ellipse id="review" cx="430" cy="950" rx="50" ry="40" fill="#7AAE9C"/>
+  <g id="test-table" data-pptx-native="table">
+    <metadata>{"box":[30,30,500,300],"rows":[["月份","件數"],["一月",0],["二月",null]]}</metadata>
+    <text x="60" y="100" font-size="40">PreviewOnly</text>
+  </g>
+  <g id="test-chart" data-pptx-native="column">
+    <metadata>{"box":[600,30,500,300],"categories":["一月","二月"],
+      "series":[{"name":"受理","values":[0,3.5]},{"name":"結案","values":[1,2]}]}</metadata>
+  </g>
+  <text x="100" y="405" font-size="60" data-pptx-placeholder="title">母片 &amp; 版面</text>
+  <text x="100" y="452" font-size="36" data-pptx-placeholder="body">
+    <tspan x="100" y="452">編輯後可以重設</tspan>
+    <tspan x="145" y="495" data-pptx-level="2">Edit this native paragraph</tspan>
+  </text>
+  <rect width="80" height="60" fill="#546812" data-pptx-master-preview=""/>
 </svg>`,
 };
 
@@ -95,6 +114,58 @@ async function main() {
     for (const [name, svg] of Object.entries(SLIDES)) {
         fs.writeFileSync(path.join(slidesDir, `${name}.svg`), svg, 'utf8');
     }
+    const notesDir = path.join(projectPath, 'notes');
+    fs.mkdirSync(notesDir);
+    const openingNotes = '開場 <起點> & "重點"\n\n說明今天的議程。';
+    const closingNotes = '結尾講稿\n留給聽眾提問。';
+    fs.writeFileSync(path.join(notesDir, 'slide_1.txt'), '\uFEFF' + openingNotes.replace(/\n/g, '\r\n') + '\r\n', 'utf8');
+    fs.writeFileSync(path.join(notesDir, 'slide_8.txt'), closingNotes, 'utf8');
+    fs.writeFileSync(path.join(projectPath, 'logo.png'), Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aB1sAAAAASUVORK5CYII=', 'base64'
+    ));
+    fs.writeFileSync(path.join(projectPath, 'master.json'), JSON.stringify({
+        logo: { path: 'logo.png', box: [1720, 100, 70, 70] },
+        background: { stops: [{ position: 0, color: 'lt1' }, { position: 100, color: 'CBD5BF' }] },
+        theme: {
+            name: '品牌 & 配色', colors: { dk1: '#142E2A', accent1: '42745C', accent2: '111111' },
+            bind: ['dk1', 'accent1'],
+            effects: [{ blur: 8 }, null, null],
+            fonts: { name: '品牌 & 字型', heading: { latin: 'Arial', eastAsian: 'Microsoft JhengHei' },
+                body: { latin: 'Calibri', eastAsian: 'PMingLiU' } }
+        },
+        paragraphStyles: { title: { lineSpacing: 1.1 },
+            body: [{}, { bullet: '•', marginLeft: 34, indent: -18, spaceBefore: 10 }] },
+        decorations: [{ name: '共用頂線', box: [0, 0, 1920, 8], fill: '142E2A' }],
+        footer: { date: { box: [100, 1020, 280, 40], text: '2026-12-02' },
+            number: { box: [1740, 1020, 130, 40] }, text: { box: [600, 1020, 720, 40], text: '驗收' } },
+        layouts: { content: { name: '品牌 & 內容', title: { box: [100, 345, 1600, 75] },
+            body: { box: [100, 420, 1600, 65] }, footers: ['date', 'text', 'number'],
+            showMasterGraphics: false, colorMap: { accent1: 'accent3' },
+            content: [
+                { name: 'Picture', type: 'picture', box: [100, 500, 400, 350] },
+                { name: 'Table', type: 'table', box: [600, 500, 400, 350] },
+                { name: 'Chart', type: 'chart', box: [1100, 500, 400, 350] }
+            ],
+            decorations: [{ name: '版面 & 裝飾', box: [0, 8, 1920, 8], fill: '42745C', opacity: 0.5, effect: 1 }] } },
+        masters: {
+            studio: { name: 'Studio', theme: { colors: { accent1: '3A42A4' } },
+                layouts: { content: { name: 'Studio 內容', title: { box: [100, 100, 1500, 60] } } } }
+        },
+        slides: { slide_8: 'content' }
+    }), 'utf8');
+    fs.writeFileSync(path.join(projectPath, 'show.json'), JSON.stringify({
+        sections: [{ name: '首章', start: 'slide_1' }, { name: '展示', start: 'slide_8' }],
+        hidden: ['slide_2'],
+        shows: { short: { name: '摘要', slides: ['slide_8', 'slide_1'] } },
+        links: {
+            slide_8: {
+                'prepare&send': { slide: 'slide_2', tooltip: 'Go $& then return' },
+                review: { show: 'short', return: true },
+                'review-link': { action: 'back' },
+                'test-chart': { url: 'https://example.org/?a=1&b=2' }
+            }
+        }
+    }));
 
     console.log('🚀 編譯測試專案（略過截圖）...');
     const engine = new Engine();
@@ -103,6 +174,178 @@ async function main() {
     const slide1 = listShapes(await zip.file('ppt/slides/slide1.xml').async('string'));
     const slide2 = listShapes(await zip.file('ppt/slides/slide2.xml').async('string'));
     const slide3 = listShapes(await zip.file('ppt/slides/slide3.xml').async('string'));
+
+    // 講稿依 SVG 檔名配對，並寫入該投影片關聯的備忘稿內文。
+    for (const [slideNumber, expectedNotes] of [openingNotes, '', closingNotes].entries()) {
+        const slidePart = `ppt/slides/slide${slideNumber + 1}.xml`;
+        const relsPart = `ppt/slides/_rels/${path.posix.basename(slidePart)}.rels`;
+        const rels = await parseStringPromise(await zip.file(relsPart).async('string'));
+        const notesRel = rels.Relationships.Relationship.find(({ $ }) => $.Type.endsWith('/notesSlide'));
+        assert.ok(notesRel, `${slidePart} 應有備忘稿關聯`);
+        const notesPart = path.posix.join(path.posix.dirname(slidePart), notesRel.$.Target);
+        const notes = await parseStringPromise(await zip.file(notesPart).async('string'));
+        const notesShape = notes['p:notes']['p:cSld'][0]['p:spTree'][0]['p:sp'].find(shape =>
+            shape['p:nvSpPr'][0]['p:nvPr'][0]['p:ph'][0].$.type === 'body'
+        );
+        const actualNotes = notesShape['p:txBody'][0]['a:p'][0]['a:r'][0]['a:t'][0];
+        assert.strictEqual(actualNotes.replace(/\r\n/g, '\n'), expectedNotes);
+        const slideXml = await zip.file(slidePart).async('string');
+        assert.ok(!slideXml.includes('開場') && !slideXml.includes('結尾講稿'), '講稿應只出現在備忘稿');
+    }
+    console.log('✓ 講者備忘稿依檔名配對，支援跳號、空白頁、UTF-8 與換行');
+
+    const connectorSlide = await parseStringPromise(await zip.file('ppt/slides/slide3.xml').async('string'));
+    const tree = connectorSlide['p:sld']['p:cSld'][0]['p:spTree'][0];
+    const [connector] = tree['p:cxnSp'];
+    assert.strictEqual(tree['p:cxnSp'].length, 1, '僅標記的線應輸出為原生連接線');
+    const [nonVisual] = connector['p:nvCxnSpPr'];
+    assert.strictEqual(nonVisual['p:cNvPr'][0].$.name, 'review-link');
+    const [connections] = nonVisual['p:cNvCxnSpPr'];
+    const getShape = name => tree['p:sp'].find(shape => shape['p:nvSpPr'][0]['p:cNvPr'][0].$.name === name);
+    const source = getShape('review');
+    const destination = getShape('prepare&send');
+    assert.deepStrictEqual(connections['a:stCxn'][0].$, { id: source['p:nvSpPr'][0]['p:cNvPr'][0].$.id, idx: '2' });
+    assert.deepStrictEqual(connections['a:endCxn'][0].$, { id: destination['p:nvSpPr'][0]['p:cNvPr'][0].$.id, idx: '3' });
+    assert.strictEqual(destination['p:spPr'][0]['a:custGeom'][0]['a:cxnLst'][0]['a:cxn'].length, 4,
+        '自訂幾何須宣告四個連接點，PowerPoint 才能在移動圖形時更新線段');
+    const [transform] = connector['p:spPr'][0]['a:xfrm'];
+    assert.strictEqual(transform.$.flipH, '1');
+    assert.strictEqual(transform['a:ext'][0].$.cy, '0');
+    console.log('✓ 原生連接線、物件名稱、連接點與反向水平線');
+
+    const slideWithData = await zip.file('ppt/slides/slide3.xml').async('string');
+    const frameIds = [...slideWithData.matchAll(/<p:cNvPr id="(\d+)"/g)].map(match => match[1]);
+    assert.strictEqual(new Set(frameIds).size, frameIds.length, '表格和其他圖形的物件 ID 必須唯一');
+    assert.ok(!slideWithData.includes('PreviewOnly'), '資料物件的 SVG 預覽圖元不應輸出');
+    const frames = tree['p:graphicFrame'];
+    const getFrameData = name => frames.find(frame => frame['p:nvGraphicFramePr'][0]['p:cNvPr'][0].$.name === name)
+        ['a:graphic'][0]['a:graphicData'][0];
+    const tableRows = getFrameData('test-table')['a:tbl'][0]['a:tr'];
+    const cellText = cell => cell['a:txBody'][0]['a:p'].flatMap(p => (p['a:r'] || []).map(run => run['a:t']?.[0] || '')).join('');
+    assert.deepStrictEqual(tableRows.map(row => row['a:tc'].map(cellText)),
+        [['月份', '件數'], ['一月', '0'], ['二月', '']]);
+
+    const chartId = getFrameData('test-chart')['c:chart'][0].$['r:id'];
+    const dataRels = await parseStringPromise(await zip.file('ppt/slides/_rels/slide3.xml.rels').async('string'));
+    const deck = (await parseStringPromise(await zip.file('ppt/presentation.xml').async('string')))['p:presentation'];
+    const slideRefs = deck['p:sldIdLst'][0]['p:sldId'].map(node => node.$);
+    const sections = deck['p:extLst'][0]['p:ext']
+        .find(extension => extension['p14:sectionLst'])['p14:sectionLst'][0]['p14:section'];
+    assert.deepEqual(sections.map(section => section['p14:sldIdLst'][0]['p14:sldId'].map(entry => entry.$.id)),
+        [[slideRefs[0].id, slideRefs[1].id], [slideRefs[2].id]]);
+    const [shortShow] = deck['p:custShowLst'][0]['p:custShow'];
+    assert.deepEqual(shortShow['p:sldLst'][0]['p:sld'].map(entry => entry.$['r:id']),
+        [slideRefs[2]['r:id'], slideRefs[0]['r:id']]);
+    const hidden = (await parseStringPromise(await zip.file('ppt/slides/slide2.xml').async('string')))['p:sld'];
+    assert.equal(hidden.$.show, '0');
+    const actions = new Map();
+    for (const block of Object.values(tree).filter(Array.isArray).flat()) {
+        for (const tag of ['p:nvSpPr', 'p:nvCxnSpPr', 'p:nvGraphicFramePr']) {
+            const props = block[tag]?.[0]?.['p:cNvPr']?.[0];
+            if (props?.['a:hlinkClick']) actions.set(props.$.name, props['a:hlinkClick'][0].$);
+        }
+    }
+    const relation = id => dataRels.Relationships.Relationship.find(({ $ }) => $.Id === id).$;
+    assert.equal(actions.get('prepare&send').tooltip, 'Go $& then return');
+    assert.equal(relation(actions.get('prepare&send')['r:id']).Target, 'slide2.xml');
+    assert.equal(actions.get('review').action, 'ppaction://customshow?id=0&return=true');
+    assert.equal(actions.get('review-link').action, 'ppaction://hlinkshowjump?jump=lastslideviewed');
+    const external = relation(actions.get('test-chart')['r:id']);
+    assert.equal(external.TargetMode, 'External');
+    assert.equal(external.Target, 'https://example.org/?a=1&b=2');
+    console.log('✓ 放映連結、章節、隱藏頁、自訂順序及跨頁關聯');
+    const layoutRel = dataRels.Relationships.Relationship.find(rel => rel.$.Type.endsWith('/slideLayout'));
+    const layoutPart = path.posix.resolve('/ppt/slides', layoutRel.$.Target).slice(1);
+    const layoutXml = await zip.file(layoutPart).async('string');
+    assert.match(layoutXml, /<p:cSld name="品牌 &amp; 內容">/);
+    assert.match(layoutXml, /<p:hf hdr="0" dt="1" ftr="1" sldNum="1"\/>/);
+    assert.match(layoutXml, /name="版面 &amp; 裝飾"[\s\S]*?<a:schemeClr val="accent1"><a:alpha val="50000"\/><\/a:schemeClr>/);
+    const titlePlaceholder = getShape('Title');
+    assert.strictEqual(titlePlaceholder['p:nvSpPr'][0]['p:nvPr'][0]['p:ph'][0].$.type, 'title');
+    assert.ok(!titlePlaceholder['p:spPr'][0]['a:xfrm'], '標題的位置由版面繼承');
+    assert.match(slideWithData, /<a:t>母片 &amp; 版面<\/a:t>/);
+    assert.match(slideWithData, /type="slidenum"><a:rPr[^>]*\/><a:t>3<\/a:t>/);
+    assert.ok(!slideWithData.includes('546812'), '母片預覽圖元不得出現在頁面');
+    const masterXml = await zip.file('ppt/slideMasters/slideMaster1.xml').async('string');
+    assert.match(masterXml, /<p:pic><p:nvPicPr><p:cNvPr id="\d+" name="Shared Logo"/);
+    assert.match(masterXml, /name="共用頂線"/);
+    assert.match(masterXml, /name="共用頂線"[\s\S]*?<a:schemeClr val="dk1">/);
+    assert.ok(!masterXml.includes('版面 &amp; 裝飾') && !slideWithData.includes('共用頂線'), '裝飾應保存在各自的母片或版面');
+    assert.ok(!slideWithData.includes('Shared Logo'), 'Logo 由母片共用');
+    const defaultLayout = await zip.file('ppt/slideLayouts/slideLayout1.xml').async('string');
+    assert.match(defaultLayout, /showMasterSp="0"/, '未指定版面的頁面不顯示自訂母片圖形');
+    console.log('✓ 共用母片 Logo、具名版面、預留位置與原生頁尾欄位');
+    assert.match(layoutXml, /<a:latin typeface="\+mj-lt"\/><a:ea typeface="\+mj-ea"\/>/);
+    assert.match(layoutXml, /<a:latin typeface="\+mn-lt"\/><a:ea typeface="\+mn-ea"\/>/);
+    assert.match(masterXml, /<p:bodyStyle>[\s\S]*?<a:lvl2pPr algn="l" marL="431800" indent="-228600">/);
+    assert.match(masterXml, /<a:spcBef><a:spcPts val="1000"\/><\/a:spcBef>[\s\S]*?<a:buChar char="•"\/>/);
+    const bodyParagraphs = getShape('Body')['p:txBody'][0]['a:p'];
+    assert.deepStrictEqual(bodyParagraphs.map(p => p['a:pPr'][0].$.lvl), ['0', '1']);
+    const chartRel = dataRels.Relationships.Relationship.find(rel => rel.$.Id === chartId);
+    const chartPart = path.posix.resolve('/ppt/slides', chartRel.$.Target).slice(1);
+    const chartXml = await zip.file(chartPart).async('string');
+    assert.match(chartXml, /<c:barDir val="col"\/>/);
+    // 此頁版面把 accent1 重對應到 accent3；頁面內容須維持 SVG 原色，不能寫成 accent1。
+    assert.match(chartXml, /<a:srgbClr val="42745C"/, '重對應版面上的圖表應保留原色');
+    assert.doesNotMatch(chartXml, /<a:schemeClr val="accent1"/, '重對應版面上的圖表不應引用會被換色的 accent1');
+    {
+        const { bindColors } = require('./utils/pptx/theme_colors');
+        const colorToSlot = new Map([['42745C', 'accent1'], ['142E2A', 'dk1']]);
+        const sample = '<a:srgbClr val="42745C"/><a:srgbClr val="142E2A"/>';
+        assert.strictEqual(bindColors(sample, colorToSlot), '<a:schemeClr val="accent1"/><a:schemeClr val="dk1"/>',
+            '未重對應的頁面應綁定主題色槽');
+        const swapped = { accent1: 'accent2', accent2: 'accent1' };
+        assert.strictEqual(bindColors(sample, colorToSlot, swapped), '<a:schemeClr val="accent2"/><a:schemeClr val="dk1"/>',
+            '色槽互換時應改用對應回 accent1 的名稱');
+    }
+    {
+        const { verifyShowObjects } = require('./utils/pptx/slide_show');
+        const config = { file: 'show.json', links: new Map([['slide_1', new Map([['btn', { slide: 'slide_2' }]])]]) };
+        assert.throws(() => verifyShowObjects(config, 'slide_1', new Map([['ITEM_1', 'btn-bg']])), /<g> 群組不支援連結/);
+        assert.throws(() => verifyShowObjects(config, 'slide_1', new Map()), /links\.slide_1\.btn/,
+            '空白頁也應回報清楚的連結錯誤');
+    }
+    assert.match(slideWithData, /<a:schemeClr val="dk1"/, '表格填色應引用主題色');
+    const themeXml = await zip.file('ppt/theme/theme1.xml').async('string');
+    assert.match(themeXml, /<a:clrScheme name="品牌 &amp; 配色">/);
+    assert.match(themeXml, /<a:accent1><a:srgbClr val="42745C"\/><\/a:accent1>/);
+    assert.match(themeXml, /<a:accent2><a:srgbClr val="111111"\/><\/a:accent2>/);
+    assert.match(themeXml, /<a:fontScheme name="品牌 &amp; 字型">/);
+    assert.match(themeXml, /<a:majorFont><a:latin typeface="Arial"\/><a:ea typeface="Microsoft JhengHei"\/>/);
+    assert.match(themeXml, /<a:minorFont><a:latin typeface="Calibri"\/><a:ea typeface="PMingLiU"\/>/);
+    assert.match(themeXml, /<a:font script="Hant" typeface="PMingLiU"\/>/);
+    assert.match(masterXml, /<p:bg><p:bgPr><a:gradFill/);
+    assert.doesNotMatch(slideWithData, /<p:bg>/);
+    assert.match(themeXml, /<a:effectStyleLst><a:effectStyle><a:effectLst><a:outerShdw blurRad="101600"/);
+    assert.match(layoutXml, /<a:effectRef idx="1">/);
+    assert.match(layoutXml, /showMasterSp="0"/);
+    for (const xml of [layoutXml, slideWithData]) {
+        assert.match(xml, /<a:overrideClrMapping[^>]*accent1="accent3"/);
+        for (const type of ['pic', 'tbl', 'chart']) assert.ok(xml.includes(`<p:ph type="${type}"`));
+    }
+    const manifest = await zip.file('[Content_Types].xml').async('string');
+    assert.equal(manifest.match(/PartName="\/ppt\/slideMasters\/slideMaster2\.xml"/g)?.length, 1);
+    assert.doesNotMatch(manifest, /PartName="\/ppt\/slideMasters\/slideMaster3\.xml"/);
+    const secondMaster = await zip.file('ppt/slideMasters/slideMaster2.xml').async('string');
+    const secondTheme = await zip.file('ppt/theme/theme3.xml').async('string');
+    assert.match(secondMaster, /<p:cSld name="Studio">/);
+    assert.match(secondTheme, /<a:accent1><a:srgbClr val="3A42A4"\/>/);
+    assert.doesNotMatch(secondTheme, /<a:outerShdw blurRad="101600"/);
+    console.log('✓ 原生背景、內容預留位置、版面覆寫與多套母片');
+    console.log('✓ 主題色表、母片、版面、頁面與圖表色槽綁定');
+    console.log('✓ 中英主題字型及母片段落樣式');
+    const workbookId = /<c:externalData r:id="([^"]+)">/.exec(chartXml)[1];
+    const chartRels = await parseStringPromise(await zip.file(
+        path.posix.join(path.posix.dirname(chartPart), '_rels', `${path.posix.basename(chartPart)}.rels`)
+    ).async('string'));
+    const workbookRel = chartRels.Relationships.Relationship.find(rel => rel.$.Id === workbookId);
+    const workbookPart = path.posix.resolve('/', path.posix.dirname(chartPart), workbookRel.$.Target).slice(1);
+    const workbook = await JSZip.loadAsync(await zip.file(workbookPart).async('nodebuffer'));
+    const worksheet = await workbook.file('xl/worksheets/sheet1.xml').async('string');
+    assert.match(worksheet, /<c r="B2"><v>0<\/v><\/c>/);
+    assert.match(worksheet, /<c r="B3"><v>3\.5<\/v><\/c>/);
+    assert.match(worksheet, /<c r="C3"><v>2<\/v><\/c>/);
+    console.log('✓ 原生表格、數據圖表、內嵌工作簿與物件 ID');
 
     // ─── 漸層 ───
     const horizontal = findShapeWithColor(slide1, '111111');

@@ -25,6 +25,16 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
    - 頁面需要圖示時使用。圖示一律直接畫在 slide SVG 內，不另存檔案。
 6. **`docs/TEMPLATE_DNA.md`（範本 DNA，選用）**：
    - 使用者提供 PPTX 範本時使用，由範本自動產生 `wireframe_0.svg` 的色票與字型。
+7. **[PPTX 高階功能指南](docs/PPTX_ADVANCED_FEATURES.md)（選用）**：
+   - 需求涉及講稿、原生表格、可編輯數據圖表、母片、動畫、跳頁、媒體或無障礙時查閱。先核對 `--compile` 的支援狀態，並在確認大綱時說明使用者能在 PowerPoint 裡編輯或操作什麼。
+   - 使用者需要講稿時，將每頁講稿存為 UTF-8 的 `notes/slide_n.txt`，檔名與 `slides/slide_n.svg` 配對。`--compile` 會寫入該頁的原生備忘稿。詳見[講者備忘稿用法與範例](docs/PPTX_ADVANCED_FEATURES.md#講者備忘稿)。
+   - 製作流程圖時，替可編輯節點加上 SVG `id`，在 `<line>` 標明 `data-pptx-from="物件ID:方位"` 和 `data-pptx-to="物件ID:方位"`。`--compile` 會建立移動圖形時能跟隨的原生直線。詳見[物件識別與原生連接線](docs/PPTX_ADVANCED_FEATURES.md#物件識別與原生連接線)。
+   - 使用者需要在 PowerPoint 更新儲存格或圖表數值時，使用頂層 `<g data-pptx-native="table|column|line">`，在 `<metadata>` 放入結構化資料，在同一群組內繪製 SVG 預覽。詳見[原生表格與可編輯資料的圖表](docs/PPTX_ADVANCED_FEATURES.md#原生表格與可編輯資料的圖表)。
+   - 需要共用 Logo、具名版面、標題與內文預留位置或頁尾時，在專案根目錄設定 `master.json`。以 `data-pptx-placeholder` 標記各頁的標題與內文，母片圖元的可見預覽則標記 `data-pptx-master-preview`。詳見[投影片母片與具名版面](docs/PPTX_ADVANCED_FEATURES.md#投影片母片與具名版面)。
+   - 需要在 PowerPoint 一次換整套配色時，在 `master.json` 定義 `theme.colors`，並讓 SVG、母片和版面使用同樣的初始色碼。詳見[主題色綁定](docs/PPTX_ADVANCED_FEATURES.md#主題色綁定)。
+   - 需要母片換字型或統一段落規則時，在 `master.json` 定義 `theme.fonts` 與 `paragraphStyles`。用原生標題與內文預留位置繼承設定。詳見[中英主題字型與段落樣式](docs/PPTX_ADVANCED_FEATURES.md#中英主題字型與段落樣式)。
+   - 需要原生背景與主題效果、圖片／表格／圖表預留位置、個別版面覆寫、同檔多套母片，或保留既有公司範本的母片時，使用 [進階母片設定](docs/PPTX_ADVANCED_FEATURES.md#進階母片設定)。測試專案與驗收 PPTX 放在使用者指定的資料夾。
+   - 需要可點擊的互動目錄、超連結、放映按鈕、章節、隱藏頁或自訂放映時，在專案根目錄使用 `show.json`，以投影片 SVG 檔名和物件 `id` 指定目標。詳見[放映導覽與自訂放映](docs/PPTX_ADVANCED_FEATURES.md#放映導覽與自訂放映)。
 
 ---
 
@@ -41,6 +51,9 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
 ├── slides/
 │   ├── slide_1.svg         ← [Step 2] 第 1 頁正式設計稿 (SSOT)
 │   └── slide_2.svg
+├── master.json              ← （選用）原生母片、具名版面與各頁對應
+├── show.json                ← （選用）放映導覽、章節、隱藏頁與自訂放映
+├── notes/                   ← （選用）逐頁講稿，例如 slide_1.txt
 ├── user_images/            ← （選用）使用者提供的實際照片
 └── outputs/
     ├── previews/           ← [Step 1、2] 設計稿預覽圖

@@ -1,6 +1,6 @@
 # [INDEX] OOXML PresentationML 層級式數據庫 (V2.0)
 
-本數據庫為 `ppt-maker` 技能的核心技術手冊，旨在讓 AI 具備底層 XML 結構意識，從「寫程式」升級為「理解簡報引擎邏輯」。架構嚴格遵循 ECMA-376 Part 1 規範，並剔除所有 VML (Legacy) 內容。
+本資料庫記錄 `ppt-maker` 的 OOXML 部件、封裝關聯與 PowerPoint 相容性。格式以 ECMA-376 和 Microsoft Office 擴充規格為參考。SVG 與 JSON 的使用方式見 [PPTX 進階功能指南](../../PPTX_ADVANCED_FEATURES.md)。
 
 ## 🚀 最小可行性簡報 Checklist (Minimum Presentation Checklist)
 在生成任何 `.pptx` 檔案前，必須確保以下部件完整且關聯正確：
@@ -21,11 +21,13 @@
 - [02_Context_Storage/](02_Context_Storage/) (全域 Context 與根元素)
     - `theme_master.md`: 根元素 `<a:theme/>`。
     - `presentation_props.md`: 根元素 `<p:presentationPr/>`。
+    - [放映導覽、章節與自訂放映](02_Context_Storage/show_navigation.md)
     - `slide_size_config.md`: 座標換算規則 (EMUs/Inches)。
     - `view_props.md`: `<p:viewPr>`。
     - `core_app_props.md`: 中繼資料規範。
 - [03_Inheritance_Hierarchy/](03_Inheritance_Hierarchy/) (母片與繼承核心)
     - `01_slide_master.md`: `<p:sldMaster/>`。
+    - [多套母片與原生範本匯入](03_Inheritance_Hierarchy/master_package.md)
     - `02_slide_layout.md`: `<p:sldLayout/>`。
     - `03_slide_root.md`: `<p:sld/>`。
     - `placeholder_mechanics.md`: **`<p:ph>`：idx 與 type 繼承核心規則**。

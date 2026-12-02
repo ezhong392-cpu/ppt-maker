@@ -15,8 +15,9 @@
 包含所有形狀 (`sp`)、圖片 (`pic`)、表格及佔位符實例。
 - **冷熱分離提示**：具體的物件標籤規範，請參考 `04_Drawing_ML_Elements/`。
 
-### 備註關聯 (Notes Relationship - `<p:notes/>`)
-投影片通常隱含地關聯到一個 `<notesSlide/>`。
+### 備忘稿與隱藏頁
+
+投影片透過自己的 `.rels` 的 `notesSlide` 關聯取得 `p:notes` 部件。`p:sld/@show="0"` 表示隱藏頁，詳見 [放映導覽](../02_Context_Storage/show_navigation.md)。
 
 ### 顏色對應覆蓋 (Color Map Overrides - `<p:clrMapOvr/>`)
 如果該投影片需要不同於主題的色盤，可以在此處覆蓋。
@@ -31,4 +32,4 @@
 > [!CAUTION]
 > **AI 安全守則**：
 > 1. 投影片必須與一個 `sldLayout` 建立隱式關聯 (`rels`)。
-> 2. `p:sld` 的檔名 (如 `slide1.xml`) 必須與 `presentation.xml` 中的 `rId` 順序嚴格一致。
+> 2. 正常頁序由 `presentation.xml` 的 `p:sldIdLst` 決定，實際部件必須透過各項的 `r:id` 解析。

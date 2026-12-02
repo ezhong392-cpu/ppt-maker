@@ -78,7 +78,9 @@ async function collect(page, svgPath) {
                 if (fill) colors.push(fill);
                 if (stroke && parseFloat(cs.strokeWidth) > 0) colors.push(stroke);
                 const hasPaint = cs.fill !== 'none' || (cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0);
-                if (tag === 'rect' && hasPaint) rects.push({ order, box: box(el) });
+                if (tag === 'rect' && hasPaint) {
+                    rects.push({ order, box: box(el), tableCellPreview: !!el.closest('g[data-pptx-native="table"]') });
+                }
             }
         });
         return { W, H, texts, rects, colors, stopColors };
@@ -124,7 +126,7 @@ function lintSlide(data, spec) {
             .filter(r => r.order < t.order && area(r.box) < area(canvas) * FULL_PAGE_RATIO && contains(r.box, anchorX, anchorY))
             .sort((a, b) => area(a.box) - area(b.box))[0];
         if (card) {
-            cards.add(card);
+            if (!card.tableCellPreview) cards.add(card);
             const cardOut = overflowSides(t.box, card.box);
             if (cardOut.length) errors.push(`文字${label(t)}超出所在的卡片：${cardOut.join('、')}`);
         }
