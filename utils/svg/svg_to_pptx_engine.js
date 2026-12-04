@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { addNativeDataObject } = require('./native_data_objects');
+const { SPECIAL_NATIVE_TYPES, parseSpecialNativeObject } = require('../pptx/special_objects');
 
 // SVG 文字未宣告 font-family 時使用的預設字型
 const DEFAULT_FONT = 'Microsoft JhengHei';
@@ -982,6 +983,8 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                     isGradient, gradientInfo,
                     textInfo: {
                         content: node.textContent,
+                        paragraphs: node.hasAttribute('data-pptx-paragraphs')
+                            ? Array.from(node.children, span => span.textContent.trim()) : null,
                         fontSize: parseFloat(style.fontSize || '16') * fontScale,
                         fontFamily: declaredFont(node),
                         fontWeight: style.fontWeight || 'normal',
@@ -1172,10 +1175,13 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
 
     const replacements = {};
     const objectNames = new Map();
+    const objectKinds = new Map();
+    const specialObjects = [];
     const targetNames = new Map();
     const connectors = [];
     let pathCount = startPathCount;
     let shapeCount = 0;
+    const projectPath = path.dirname(path.dirname(svgPath));
 
     for (let index = 0; index < parsedData.elements.length; index++) {
         const elem = parsedData.elements[index];
@@ -1191,9 +1197,22 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             if (!elem.validGroup) {
                 throw new Error(`${svgPath} #${elem.sourceId}: data-pptx-native 須標記未套用 transform 的頂層 <g>。`);
             }
+            if (SPECIAL_NATIVE_TYPES.has(elem.nativeType)) {
+                const placeholderName = `SPECIAL_${elem.nativeType.toUpperCase()}_${pathCount++}`;
+                const descriptor = parseSpecialNativeObject(
+                    slide, pres, elem, { W_PX, H_PX, W_IN, H_IN },
+                    placeholderName, svgPath, projectPath
+                );
+                specialObjects.push(descriptor);
+                objectNames.set(placeholderName, elem.sourceId);
+                objectKinds.set(elem.sourceId, elem.nativeType);
+                shapeCount++;
+                continue;
+            }
             addNativeDataObject(slide, pres, elem, { W_PX, H_PX, W_IN, H_IN },
                 finalObjectName, svgPath, DEFAULT_FONT);
             objectNames.set(finalObjectName, elem.sourceId);
+            objectKinds.set(elem.sourceId, elem.nativeType);
             shapeCount++;
             continue;
         }
@@ -1338,7 +1357,12 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             const textOpacity = elem.opacity !== undefined ? elem.opacity : 1;
             if (textOpacity < 1) textOpts.transparency = Math.min(100, Math.max(0, Math.round((1 - textOpacity) * 100)));
 
-            if (textRuns && textRuns.length > 1) {
+            if (textInfo.paragraphs) {
+                if (!textInfo.paragraphs.length || textInfo.paragraphs.some(text => !text))
+                    throw new Error(`${svgPath}: data-pptx-paragraphs 需要非空的 tspan 段落。`);
+                textOpts.color = textInfo.color !== 'none' ? textInfo.color : '000000';
+                slide.addText(textInfo.paragraphs.join('\n'), textOpts);
+            } else if (textRuns && textRuns.length > 1) {
                 const runs = textRuns.map(run => ({
                     text: run.text,
                     options: {
@@ -1500,7 +1524,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
         };
     });
 
-    return { replacements, objectNames, connections, placeholders, masterPreview: parsedData.masterPreview,
+    return { replacements, objectNames, objectKinds, specialObjects, connections, placeholders, masterPreview: parsedData.masterPreview,
         shapeCount, nextPathCount: pathCount };
 }
 

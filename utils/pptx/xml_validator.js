@@ -133,7 +133,8 @@ function checkEmuRange(xml) {
     const MAX_EMU = 91440000;
 
     for (let i = 0; i < lines.length; i++) {
-        const lineContent = lines[i];
+        // 3D 模型相機與燈光座標（<am3d:*>）採用 3D 空間座標系，不適用 2D 投影片 EMU 邊界檢查
+        const lineContent = lines[i].replace(/<am3d:[^>]*>/g, '');
         let match;
         emuAttrReg.lastIndex = 0;
         while ((match = emuAttrReg.exec(lineContent)) !== null) {

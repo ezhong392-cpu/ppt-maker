@@ -37,15 +37,93 @@ function writeRelationships(zip, part, relationships) {
     zip.file(relPart(part), xml);
 }
 
-function addRelationship(relationships, type, part, target, external = false) {
+function addRelationshipWithType(relationships, fullType, part, target, external = false) {
     const taken = new Set(relationships.map(rel => rel.Id));
     let index = 1;
     while (taken.has(`rId${index}`)) index++;
     const Id = `rId${index}`;
-    const relation = { Id, Type: REL_NS + type, Target: external ? target : relativeTarget(part, target) };
+    const relation = { Id, Type: fullType, Target: external ? target : relativeTarget(part, target) };
     if (external) relation.TargetMode = 'External';
     relationships.push(relation);
     return Id;
+}
+
+function addRelationship(relationships, type, part, target, external = false) {
+    return addRelationshipWithType(relationships, REL_NS + type, part, target, external);
+}
+
+function ensureDefaultContentType(typesXml, extension, contentType) {
+    const ext = String(extension).replace(/^\./, '').toLowerCase();
+    const exists = new RegExp(`<Default\\b[^>]*\\bExtension=["']${ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`, 'i').test(typesXml);
+    if (exists) return typesXml;
+    return typesXml.replace(/(<Types\b[^>]*>)/, `$1<Default Extension="${escapeXml(ext)}" ContentType="${escapeXml(contentType)}"/>`);
+}
+
+function ensureOverrideContentType(typesXml, part, contentType) {
+    const partName = '/' + encodeURI(part);
+    const escaped = partName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`<Override\\b[^>]*\\bPartName=["']${escaped}["']`, 'i').test(typesXml)) return typesXml;
+    return typesXml.replace('</Types>', () =>
+        `<Override PartName="${escapeXml(partName)}" ContentType="${escapeXml(contentType)}"/></Types>`);
+}
+
+async function openPackageTypes(zip) {
+    let typesXml = await zip.file(TYPES).async('string');
+    return {
+        ensureDefault(ext, contentType) {
+            typesXml = ensureDefaultContentType(typesXml, ext, contentType);
+        },
+        ensureOverride(part, contentType) {
+            typesXml = ensureOverrideContentType(typesXml, part, contentType);
+        },
+        save() {
+            zip.file(TYPES, typesXml);
+        }
+    };
+}
+
+async function createPartCopier(sourceZip, targetZip, targetTypes, prefix) {
+    const { Types } = await parsePart(sourceZip, TYPES);
+    const override = new Map((Types.Override || []).map(node => [decodeURI(node.$.PartName).slice(1), node.$.ContentType]));
+    const fallback = new Map((Types.Default || []).map(node => [node.$.Extension.toLowerCase(), node.$.ContentType]));
+    const mapping = new Map();
+    let serial = 0;
+
+    async function copyPart(part) {
+        if (mapping.has(part)) return mapping.get(part);
+        const entry = sourceZip.file(part);
+        const ext = path.extname(part).slice(1).toLowerCase();
+        const overrideType = override.get(part);
+        const defaultType = fallback.get(ext);
+        const type = overrideType || defaultType;
+        if (!entry || !type) throw new Error(`來源 PPTX 缺少部件或內容類型宣告：${part}`);
+
+        const dir = path.dirname(part);
+        const base = path.basename(part);
+        let dest = path.join(dir, `${prefix}-${base}`);
+        while (targetZip.file(dest)) {
+            dest = path.join(dir, `${prefix}-${++serial}-${base}`);
+        }
+        mapping.set(part, dest);
+        targetZip.file(dest, await entry.async('nodebuffer'));
+
+        if (overrideType) targetTypes.ensureOverride(dest, overrideType);
+        else targetTypes.ensureDefault(ext, defaultType);
+
+        const relationships = await readRelationships(sourceZip, part);
+        if (relationships.length) {
+            for (const rel of relationships) {
+                if (rel.TargetMode === 'External') continue;
+                const [target, fragment] = rel.Target.split(/#(.*)/s);
+                const linked = resolveTarget(part, target);
+                rel.Target = relativeTarget(dest, await copyPart(linked)) + (fragment === undefined ? '' : '#' + fragment);
+            }
+            writeRelationships(targetZip, dest, relationships);
+        }
+        return dest;
+    }
+
+    return { copyPart, mapping };
 }
 
 async function openMasterPackage(zip) {
@@ -86,4 +164,6 @@ async function bindSlideLayout(zip, page, layoutPart) {
 }
 
 module.exports = { REL_NS, PPT_TYPE, TYPES, PRESENTATION, MASTER, THEME, escapeXml, relPart, resolveTarget,
-    relativeTarget, parsePart, readRelationships, writeRelationships, addRelationship, openMasterPackage, bindSlideLayout };
+    relativeTarget, parsePart, readRelationships, writeRelationships, addRelationship, addRelationshipWithType,
+    ensureDefaultContentType, ensureOverrideContentType, openPackageTypes, createPartCopier,
+    openMasterPackage, bindSlideLayout };

@@ -78,19 +78,23 @@ async function patch(pptxPath, projectPath) {
         }
 
         // --- 修補 H04: EMU 座標越界 ---
-        // 對所有 cx, cy, x, y, w, h 數值進行邊界校正 (clamp)
-        const emuRegex = /(\b(?:cx|cy|x|y|w|h)\s*=\s*")(-?\d+)(")/g;
-        if (emuRegex.test(xml)) {
+        // 對所有非 3D 標籤內的 cx, cy, x, y, w, h 數值進行邊界校正 (clamp)
+        const tagWithEmuRegex = /<([a-zA-Z0-9_:.-]+)\b([^>]*)>/g;
+        if (/\b(?:cx|cy|x|y|w|h)\s*=\s*"-?\d+"/.test(xml)) {
             let locMod = false;
-            xml = xml.replace(emuRegex, (match, prefix, value, suffix) => {
-                const valInt = parseInt(value, 10);
-                if (valInt < -9144000 || valInt > 91440000) {
-                    const clamped = Math.max(-9144000, Math.min(valInt, MAX_EMU));
-                    locMod = true;
-                    patchLogs.push(`[H04] ${slideName} 屬性值 ${value} 超出安全邊界，自動 Clamp 至 ${clamped}`);
-                    return `${prefix}${clamped}${suffix}`;
-                }
-                return match;
+            xml = xml.replace(tagWithEmuRegex, (fullTag, tagName, attrs) => {
+                if (tagName.startsWith('am3d:')) return fullTag;
+                const nextAttrs = attrs.replace(/(\b(?:cx|cy|x|y|w|h)\s*=\s*")(-?\d+)(")/g, (match, prefix, value, suffix) => {
+                    const valInt = parseInt(value, 10);
+                    if (valInt < -9144000 || valInt > 91440000) {
+                        const clamped = Math.max(-9144000, Math.min(valInt, MAX_EMU));
+                        locMod = true;
+                        patchLogs.push(`[H04] ${slideName} 屬性值 ${value} 超出安全邊界，自動 Clamp 至 ${clamped}`);
+                        return `${prefix}${clamped}${suffix}`;
+                    }
+                    return match;
+                });
+                return `<${tagName}${nextAttrs}>`;
             });
             if (locMod) {
                 modified = true;

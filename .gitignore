@@ -4,3 +4,6 @@ node_modules/
 # 暫不追蹤備份檔案
 *.bak
 *.tmp
+
+# Codex 動畫驗收的本機參考素材（測試會自動讀取，不推送）
+.special-motion-reference/

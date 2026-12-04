@@ -157,6 +157,15 @@ async function main() {
         sections: [{ name: '首章', start: 'slide_1' }, { name: '展示', start: 'slide_8' }],
         hidden: ['slide_2'],
         shows: { short: { name: '摘要', slides: ['slide_8', 'slide_1'] } },
+        animations: {
+            slide_8: [
+                { target: 'review', effect: 'flyIn', direction: 'left' },
+                { target: 'review', effect: 'growShrink', scalePercent: 65, start: 'afterPrevious' },
+                { target: 'review', effect: 'motionPath', points: [[0.125, 0]] },
+                { target: 'review', effect: 'motionPath', segments: [['C', 0.12, -0.4, 0.34, -0.4, 0.46, 0], ['L', 0.65, 0]] },
+                { target: 'review', effect: 'flyOut', direction: 'topRight' }
+            ]
+        },
         links: {
             slide_8: {
                 'prepare&send': { slide: 'slide_2', tooltip: 'Go $& then return' },
@@ -174,6 +183,28 @@ async function main() {
     const slide1 = listShapes(await zip.file('ppt/slides/slide1.xml').async('string'));
     const slide2 = listShapes(await zip.file('ppt/slides/slide2.xml').async('string'));
     const slide3 = listShapes(await zip.file('ppt/slides/slide3.xml').async('string'));
+    const motion = (await zip.file('ppt/slides/slide3.xml').async('string')).split('<p:timing>')[1];
+    assert.match(motion, /presetID="2" presetClass="entr" presetSubtype="8"/);
+    assert.match(motion, /val="0-#ppt_w\/2"/);
+    assert.match(motion, /presetID="2" presetClass="exit" presetSubtype="3"/);
+    assert.match(motion, /val="1\+ppt_w\/2"/);
+    assert.match(motion, /presetID="6" presetClass="emph"[^>]+nodeType="afterEffect"/);
+    assert.match(motion, /<p:by x="65000" y="65000"\/>/);
+    assert.match(motion, /path="M 0 0 L 0.125 0 E"/);
+    assert.match(motion, /path="M 0 0 C 0.12 -0.4 0.34 -0.4 0.46 0 L 0.65 0 E"/);
+
+    const { readMotion } = require('./utils/pptx/slide_motion');
+    const points = [[0.125, 0]];
+    for (const invalid of [
+        { effect: 'motionPath', points, segments: [['L', 1, 0]] },
+        { effect: 'motionPath', segments: [['C', 0, 0, 1, 1]] },
+        { effect: 'flyIn', direction: 'upward' },
+        { effect: 'spin', direction: 'left' },
+        { effect: 'growShrink', scalePercent: 0 }
+    ]) {
+        assert.throws(() => readMotion({ animations: { slide_8: [{ target: 'review', ...invalid }] } },
+            new Set(['slide_8']), message => { throw new Error(message); }), /效果參數無效/);
+    }
 
     // 講稿依 SVG 檔名配對，並寫入該投影片關聯的備忘稿內文。
     for (const [slideNumber, expectedNotes] of [openingNotes, '', closingNotes].entries()) {
@@ -484,7 +515,523 @@ async function main() {
     fs.rmSync(layoutPath, { recursive: true, force: true });
     console.log(`✓ 版面骨架（${layoutFiles.length} 份）`);
 
+    // ─── 原生動畫預設目錄全量回歸（198 個一般預設 + 10 個專用預設與 3D／墨跡／媒體目標）───
+    await testPresetCatalog(engine);
+    await testSpecialNativeMotion(engine);
+
     console.log('🎉 所有編譯回歸測試順利通過！');
+}
+
+async function testPresetCatalog(engine) {
+    const { readMotion, presetCatalog, requiredKindForAnimation, assertCompatibleTargetKind } = require('./utils/pptx/slide_motion');
+    const { checkHealth } = require('./utils/pptx/pptx_health_checker');
+    const { extractAnimationPresets } = require('./utils/pptx/extract_animation_presets');
+
+    const presets = Object.values(presetCatalog.presets);
+    const excluded = Object.values(presetCatalog.excluded);
+    const specialPresets = Object.values(presetCatalog.specialPresets || {});
+    assert.strictEqual(presets.length, 198, '一般物件原生預設目錄應為 198 項');
+    assert.strictEqual(excluded.length, 5, '應保留 5 個 3D 專用預設紀錄');
+    assert.strictEqual(specialPresets.length, 10, '專用原生預設目錄應為 10 項（5 3D + 2 墨跡 + 3 媒體）');
+    assert.deepStrictEqual(presetCatalog.counts.byClass, { entr: 52, emph: 30, exit: 52, path: 64 });
+    assert.deepStrictEqual(presetCatalog.counts.specialByTargetKind, { model3d: 5, ink: 2, media: 3 });
+    assert.deepStrictEqual(Object.keys(presetCatalog.excluded).sort(), ['emph.37', 'emph.38', 'emph.39', 'entr.60', 'exit.60']);
+    assert.deepStrictEqual(Object.keys(presetCatalog.specialPresets).sort(),
+        ['emph.37', 'emph.38', 'emph.39', 'entr.60', 'entr.63', 'exit.60', 'exit.63', 'mediacall.1', 'mediacall.2', 'mediacall.3']);
+
+    for (const entry of [...presets, ...specialPresets]) {
+        assert.match(entry.preset, /^(entr|emph|exit|path|mediacall)\.\d+$/);
+        assert.ok(typeof entry.label === 'string' && entry.label.length > 0, `${entry.preset} 應保留 label`);
+        assert.ok(entry.defaultDurationMs === null || (Number.isInteger(entry.defaultDurationMs) && entry.defaultDurationMs >= 1),
+            `${entry.preset} 預設時間格式無效`);
+        if (entry.targetKind !== 'model3d') {
+            assert.ok(!/3d\./i.test(entry.body), `${entry.preset} 不得含 3d. 行為`);
+        }
+        assert.ok(!/\bspid="\d+"/.test(entry.body), `${entry.preset} 模板不得殘留硬編碼 spid`);
+        assert.ok(!/<p:cTn\b[^>]*\bid="\d+"/.test(entry.body), `${entry.preset} 模板不得殘留硬編碼 cTn id`);
+        assert.ok(!/\bgrpId=/.test(entry.body), `${entry.preset} 模板不得殘留硬編碼 grpId`);
+    }
+
+    // 驗證 5 個 3D 預設、墨跡與媒體控制不可套用於一般 SVG 物件，且各式無效設定皆被拒絕
+    const fail = message => { throw new Error(message); };
+    for (const key of ['entr.60', 'emph.37', 'emph.38', 'emph.39', 'exit.60']) {
+        const parsed = readMotion({ animations: { slide_1: [{ target: 'box', effect: 'preset', preset: key }] } },
+            new Set(['slide_1']), fail);
+        const anim = parsed.get('slide_1').animations[0];
+        assert.strictEqual(requiredKindForAnimation(anim), 'model3d');
+        assert.throws(() => assertCompatibleTargetKind('model3d', 'general', 'box', 'slide_1', key), /3D 專用行為/);
+    }
+    for (const effect of ['inkReplay', 'inkRewind']) {
+        const parsed = readMotion({ animations: { slide_1: [{ target: 'box', effect }] } }, new Set(['slide_1']), fail);
+        assert.strictEqual(requiredKindForAnimation(parsed.get('slide_1').animations[0]), 'ink');
+        assert.throws(() => assertCompatibleTargetKind('ink', 'general', 'box', 'slide_1', effect), /原生墨跡物件/);
+    }
+    for (const effect of ['mediaPlay', 'mediaPause', 'mediaStop']) {
+        const parsed = readMotion({ animations: { slide_1: [{ target: 'box', effect }] } }, new Set(['slide_1']), fail);
+        assert.strictEqual(requiredKindForAnimation(parsed.get('slide_1').animations[0]), 'media');
+        assert.throws(() => assertCompatibleTargetKind('media', 'general', 'box', 'slide_1', effect), /原生音訊或影片物件/);
+    }
+    for (const invalid of [
+        { effect: 'preset' },
+        { effect: 'preset', preset: 'wipe' },
+        { effect: 'preset', preset: 'other.1' },
+        { effect: 'preset', preset: 'entr.22', direction: 'left' },
+        { effect: 'preset', preset: 'entr.22', degrees: 90 },
+        { effect: 'preset', preset: 'entr.22', scalePercent: 120 },
+        { effect: 'preset', preset: 'entr.22', points: [[0.1, 0]] },
+        { effect: 'preset', preset: 'entr.22', byParagraph: true },
+        { effect: 'fadeIn', preset: 'entr.10' },
+        { effect: 'inkReplay', byParagraph: true },
+        { effect: 'mediaPlay', direction: 'left' }
+    ]) {
+        assert.throws(() => readMotion({ animations: { slide_1: [{ target: 'box', ...invalid }] } },
+            new Set(['slide_1']), fail), /效果參數無效/);
+    }
+    assert.throws(() => readMotion({ animations: { slide_1: [{ target: 'box', effect: 'preset', preset: 'entr.999' }] } },
+        new Set(['slide_1']), fail), /找不到支援的原生動畫預設/);
+    for (const badDur of [0, -100, 1.5, '500']) {
+        assert.throws(() => readMotion({ animations: { slide_1: [{ target: 'box', effect: 'preset', preset: 'entr.22', durationMs: badDur }] } },
+            new Set(['slide_1']), fail), /動畫設定無效/);
+    }
+
+    // 全目錄 198 個一般預設實際編譯（涵蓋 click / withPrevious / afterPrevious、durationMs 重寫、trigger 與 byParagraph 共存）
+    const presetProject = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-presets-'));
+    const presetSlidesDir = path.join(presetProject, 'slides');
+    fs.mkdirSync(presetSlidesDir, { recursive: true });
+
+    const classes = ['entr', 'emph', 'exit', 'path'];
+    const startModes = ['click', 'withPrevious', 'afterPrevious'];
+    const nodeTypeMap = { click: 'clickEffect', withPrevious: 'withEffect', afterPrevious: 'afterEffect' };
+    const animations = {};
+    const expectedBySlide = new Map();
+
+    for (let c = 0; c < classes.length; c++) {
+        const cls = classes[c];
+        const stem = `slide_${c + 1}`;
+        const list = presets.filter(p => p.presetClass === cls);
+        const svgShapes = [
+            '<rect width="1920" height="1080" fill="#FFFFFF"/>',
+            '<rect id="box" x="120" y="160" width="240" height="140" fill="#2563EB" stroke="#0F172A" stroke-width="6"/>',
+            '<text id="label" x="420" y="240" font-size="48" fill="#0F172A">Sample Text</text>',
+            '<rect id="btn" x="120" y="380" width="180" height="80" fill="#10B981"/>',
+            '<text id="paras" data-pptx-paragraphs="" font-size="44" fill="#0F172A"><tspan x="120" y="560">First</tspan><tspan x="120" y="640">Second</tspan></text>'
+        ].join('\n  ');
+        fs.writeFileSync(path.join(presetSlidesDir, `${stem}.svg`), `${SVG_HEAD}\n  ${svgShapes}\n</svg>`, 'utf8');
+
+        const slideAnims = [];
+        const expected = [];
+        // 在第 1 頁混合舊版逐段效果（grpId="0"）與 preset，驗證 grpId 不衝突
+        if (cls === 'entr') {
+            slideAnims.push({ target: 'paras', effect: 'appear', byParagraph: true });
+        }
+        list.forEach((entry, idx) => {
+            const start = startModes[idx % startModes.length];
+            const target = entry.targetKind === 'text' ? 'label' : 'box';
+            const customDur = idx % 2 === 0 ? 750 : undefined;
+            const spec = { target, effect: 'preset', preset: entry.preset, start };
+            if (customDur !== undefined) spec.durationMs = customDur;
+            slideAnims.push(spec);
+            expected.push({ entry, target, start, durationMs: customDur ?? entry.defaultDurationMs });
+        });
+        // 每類再補一個帶 trigger 的 preset 互動觸發
+        slideAnims.push({ target: 'box', effect: 'preset', preset: list[0].preset, trigger: 'btn', durationMs: 600 });
+
+        animations[stem] = slideAnims;
+        expectedBySlide.set(stem, expected);
+    }
+
+    // 第 5 頁：專門驗證各類特殊時間結構（uniform、complex、autoRev、instant、indefinite）的 durationMs 重寫與 afterPrevious 偏移
+    fs.writeFileSync(path.join(presetSlidesDir, 'slide_5.svg'), `${SVG_HEAD}
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+  <rect id="box" x="200" y="200" width="220" height="140" fill="#2563EB"/>
+  <text id="label" x="500" y="260" font-size="48" fill="#0F172A">Timing Check</text>
+</svg>`, 'utf8');
+    animations.slide_5 = [
+        { target: 'box', effect: 'preset', preset: 'entr.22', start: 'click', durationMs: 800 },
+        { target: 'box', effect: 'preset', preset: 'entr.26', start: 'afterPrevious', durationMs: 1000 },
+        { target: 'box', effect: 'preset', preset: 'emph.26', start: 'afterPrevious', durationMs: 1000 },
+        { target: 'box', effect: 'preset', preset: 'emph.32', start: 'afterPrevious', durationMs: 500 },
+        { target: 'label', effect: 'preset', preset: 'emph.2', start: 'afterPrevious' },
+        { target: 'box', effect: 'preset', preset: 'exit.51', start: 'afterPrevious', durationMs: 1000 },
+        { target: 'box', effect: 'preset', preset: 'entr.1', start: 'click', durationMs: 400 },
+        { target: 'box', effect: 'preset', preset: 'exit.22', start: 'withPrevious', durationMs: 800 },
+        { target: 'box', effect: 'preset', preset: 'entr.11', start: 'afterPrevious', durationMs: 400 }
+    ];
+
+    fs.writeFileSync(path.join(presetProject, 'show.json'), JSON.stringify({ animations }), 'utf8');
+    const presetPptx = await engine.compileProject(presetProject, 'presets.pptx', { screenshot: false });
+    const health = await checkHealth(presetPptx, presetProject);
+    assert.strictEqual(health.passed, true, `全目錄 PPTX 健康檢查應通過：${JSON.stringify(health.issues)}`);
+    assert.strictEqual(health.fatals, 0);
+
+    const pZip = await JSZip.loadAsync(fs.readFileSync(presetPptx));
+    const compiledPresetKeys = new Set();
+
+    for (let c = 0; c < classes.length; c++) {
+        const cls = classes[c];
+        const stem = `slide_${c + 1}`;
+        const xml = await pZip.file(`ppt/slides/slide${c + 1}.xml`).async('string');
+        const parsed = await parseStringPromise(xml);
+        const timing = xml.split('<p:timing>')[1];
+        assert.ok(timing, `${stem} 應產出 <p:timing>`);
+
+        // 取得本頁實際物件 spid
+        const spidOf = name => {
+            const m = new RegExp(`<p:cNvPr\\b[^>]*\\bid="(\\d+)"[^>]*\\bname="${name}"`).exec(xml);
+            assert.ok(m, `${stem} 找不到物件 ${name}`);
+            return m[1];
+        };
+        const boxSpid = spidOf('box');
+        const labelSpid = spidOf('label');
+        const btnSpid = spidOf('btn');
+
+        // 所有 cTn id 在頁內必須唯一且為正整數
+        const cTnIds = [...timing.matchAll(/<p:cTn\b[^>]*\bid="(\d+)"/g)].map(m => Number(m[1]));
+        assert.strictEqual(new Set(cTnIds).size, cTnIds.length, `${stem} 所有 cTn id 必須唯一`);
+
+        // 確認所有 mainSeq 的預設節點與預期清單完全一致
+        const mainSeq = parsed['p:sld']['p:timing'][0]['p:tnLst'][0]['p:par'][0]['p:cTn'][0]['p:childTnLst'][0]['p:seq']
+            .find(s => s['p:cTn'][0].$.nodeType === 'mainSeq');
+        const interactiveSeq = parsed['p:sld']['p:timing'][0]['p:tnLst'][0]['p:par'][0]['p:cTn'][0]['p:childTnLst'][0]['p:seq']
+            .find(s => s['p:cTn'][0].$.nodeType === 'interactiveSeq');
+        assert.ok(interactiveSeq, `${stem} 應包含 preset 的 interactiveSeq`);
+        assert.strictEqual(interactiveSeq['p:cTn'][0]['p:stCondLst'][0]['p:cond'][0]['p:tgtEl'][0]['p:spTgt'][0].$.spid, btnSpid);
+
+        const clickGroups = mainSeq['p:cTn'][0]['p:childTnLst'][0]['p:par'];
+        const flattened = [];
+        for (const group of clickGroups) {
+            const stages = group['p:cTn'][0]['p:childTnLst'][0]['p:par'];
+            for (const stage of stages) {
+                for (const eff of stage['p:cTn'][0]['p:childTnLst'][0]['p:par']) {
+                    flattened.push(eff);
+                }
+            }
+        }
+        // 第 1 頁前兩項是 paras 的兩段 byParagraph appear（grpId="0"）
+        const presetNodes = cls === 'entr' ? flattened.slice(2) : flattened;
+        if (cls === 'entr') {
+            assert.strictEqual(flattened[0]['p:cTn'][0].$.grpId, '0');
+            assert.strictEqual(flattened[1]['p:cTn'][0].$.grpId, '0');
+            assert.ok(timing.includes('<p:bldLst><p:bldP spid="') && timing.includes('grpId="0" build="p"/>'));
+        } else {
+            assert.ok(!timing.includes('<p:bldLst>'), `${stem} 未使用 byParagraph 時不應輸出 bldLst`);
+        }
+
+        const expected = expectedBySlide.get(stem);
+        assert.strictEqual(presetNodes.length, expected.length, `${stem} 預設數量應為 ${expected.length}`);
+        for (let i = 0; i < expected.length; i++) {
+            const { entry, target, start } = expected[i];
+            const cTn = presetNodes[i]['p:cTn'][0].$;
+            assert.strictEqual(cTn.presetClass, entry.presetClass);
+            assert.strictEqual(Number(cTn.presetID), entry.presetID);
+            assert.strictEqual(Number(cTn.presetSubtype), entry.presetSubtype);
+            assert.strictEqual(cTn.nodeType, nodeTypeMap[start]);
+            assert.strictEqual(cTn.grpId, undefined, `${entry.preset} 不得殘留 grpId="0"`);
+            const expectedSpid = target === 'label' ? labelSpid : boxSpid;
+            const nodeStr = JSON.stringify(presetNodes[i]);
+            assert.ok(nodeStr.includes(`"spid":"${expectedSpid}"`), `${entry.preset} spid 應重寫為 ${expectedSpid}`);
+            assert.ok(!nodeStr.includes('{{SPID}}') && !nodeStr.includes('{{ID}}'), `${entry.preset} 不得殘留 placeholder`);
+            compiledPresetKeys.add(entry.preset);
+        }
+    }
+    assert.strictEqual(compiledPresetKeys.size, 198, '應完整通過全部 198 個一般預設的編譯與 XML 核對');
+
+    // 驗證第 5 頁 durationMs 重寫與 afterPrevious 時間偏移
+    const slide5Xml = await pZip.file('ppt/slides/slide5.xml').async('string');
+    const slide5Parsed = await parseStringPromise(slide5Xml);
+    const slide5Main = slide5Parsed['p:sld']['p:timing'][0]['p:tnLst'][0]['p:par'][0]['p:cTn'][0]['p:childTnLst'][0]['p:seq'][0];
+    const [group1, group2] = slide5Main['p:cTn'][0]['p:childTnLst'][0]['p:par'];
+    const group1Stages = group1['p:cTn'][0]['p:childTnLst'][0]['p:par'];
+    // offsets: entr.22(0, 800) -> entr.26(800, 1000) -> emph.26(1800, 1000) -> emph.32(2800, 500) -> emph.2(3300, 0) -> exit.51(3300, 1000)
+    assert.deepStrictEqual(
+        group1Stages.map(s => s['p:cTn'][0]['p:stCondLst'][0]['p:cond'][0].$.delay),
+        ['0', '800', '1800', '2800', '3300', '3300'],
+        'afterPrevious 階段偏移應依重寫後的 durationMs 與 indefinite(0) 累積'
+    );
+    const s5Timing = slide5Xml.split('<p:timing>')[1];
+    assert.match(s5Timing, /filter="wipe\(down\)"><p:cBhvr><p:cTn id="\d+" dur="800"\/>/); // entr.22 -> 800ms
+    assert.match(s5Timing, /presetID="26" presetClass="entr"[\s\S]*?dur="911"/); // entr.26 (1822 -> 911)
+    assert.match(s5Timing, /presetID="26" presetClass="emph"[\s\S]*?dur="1000"[\s\S]*?dur="500" autoRev="1"/); // emph.26 -> 1000/500
+    assert.match(s5Timing, /presetID="32" presetClass="emph"[\s\S]*?dur="50"[\s\S]*?delay="100"[\s\S]*?delay="400"/); // emph.32 -> 500ms
+    assert.match(s5Timing, /presetID="2" presetClass="emph"[\s\S]*?dur="indefinite"/); // emph.2 keeps indefinite
+    assert.match(s5Timing, /presetID="51" presetClass="exit"[\s\S]*?dur="385"[\s\S]*?delay="615"[\s\S]*?dur="1" fill="hold"><p:stCondLst><p:cond delay="999"/); // exit.51 -> 1000ms
+    assert.match(s5Timing, /presetID="1" presetClass="entr"[\s\S]*?dur="1" fill="hold"><p:stCondLst><p:cond delay="399"/); // entr.1 -> 400ms
+    assert.match(s5Timing, /presetID="22" presetClass="exit"[\s\S]*?dur="800"[\s\S]*?dur="1" fill="hold"><p:stCondLst><p:cond delay="799"/); // exit.22 -> 800ms
+    assert.match(s5Timing, /presetID="11" presetClass="entr"[\s\S]*?dur="400"/); // entr.11 FlashOnce -> 400ms
+    const group2Stages = group2['p:cTn'][0]['p:childTnLst'][0]['p:par'];
+    assert.strictEqual(group2Stages[0]['p:cTn'][0]['p:childTnLst'][0]['p:par'].length, 2, 'withPrevious 應共用同一階段');
+    assert.strictEqual(group2Stages[1]['p:cTn'][0]['p:stCondLst'][0]['p:cond'][0].$.delay, '800', 'withPrevious 階段時長應取同組最大值 800');
+
+    fs.rmSync(presetProject, { recursive: true, force: true });
+    console.log('✓ 原生動畫預設目錄（198 個一般預設全量編譯、XML、啟動方式、時間重寫與 10 個專用預設）');
+}
+
+function makeTestWav(durationSec = 2) {
+    const sampleRate = 8000;
+    const numSamples = sampleRate * durationSec;
+    const dataSize = numSamples * 2;
+    const buf = Buffer.alloc(44 + dataSize);
+    buf.write('RIFF', 0);
+    buf.writeUInt32LE(36 + dataSize, 4);
+    buf.write('WAVE', 8);
+    buf.write('fmt ', 12);
+    buf.writeUInt32LE(16, 16);
+    buf.writeUInt16LE(1, 20);
+    buf.writeUInt16LE(1, 22);
+    buf.writeUInt32LE(sampleRate, 24);
+    buf.writeUInt32LE(sampleRate * 2, 28);
+    buf.writeUInt16LE(2, 32);
+    buf.writeUInt16LE(16, 34);
+    buf.write('data', 36);
+    buf.writeUInt32LE(dataSize, 40);
+    for (let i = 0; i < numSamples; i++) {
+        buf.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 440 * i / sampleRate) * 12000), 44 + i * 2);
+    }
+    return buf;
+}
+
+function makeMinimalMp4(durationMs = 3500) {
+    const ftyp = Buffer.from([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 0x69, 0x73, 0x6f, 0x6d]);
+    const mvhd = Buffer.alloc(108);
+    mvhd.writeUInt32BE(108, 0);
+    mvhd.write('mvhd', 4);
+    mvhd.writeUInt32BE(1000, 20); // timescale = 1000
+    mvhd.writeUInt32BE(durationMs, 24); // duration in ms
+    const moov = Buffer.alloc(8 + mvhd.length);
+    moov.writeUInt32BE(moov.length, 0);
+    moov.write('moov', 4);
+    mvhd.copy(moov, 8);
+    return Buffer.concat([ftyp, moov]);
+}
+
+function makeMinimalGlb() {
+    const json = Buffer.from('{"asset":{"version":"2.0"}}');
+    const pad = (4 - (json.length % 4)) % 4;
+    const padded = Buffer.concat([json, Buffer.alloc(pad, 0x20)]);
+    const header = Buffer.alloc(20);
+    header.write('glTF', 0);
+    header.writeUInt32LE(2, 4);
+    header.writeUInt32LE(20 + padded.length, 8);
+    header.writeUInt32LE(padded.length, 12);
+    header.write('JSON', 16);
+    return Buffer.concat([header, padded]);
+}
+
+async function testSpecialNativeMotion(engine) {
+    const { checkHealth } = require('./utils/pptx/pptx_health_checker');
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-special-'));
+    const slidesDir = path.join(project, 'slides');
+    const assetsDir = path.join(project, 'assets');
+    fs.mkdirSync(slidesDir, { recursive: true });
+    fs.mkdirSync(assetsDir, { recursive: true });
+
+    const refDir = path.join(__dirname, '.special-motion-reference');
+    const refGlb = path.join(refDir, 'sample-model.glb');
+    const refWav = path.join(refDir, 'sample-audio.wav');
+    const refMp4 = path.join(refDir, 'sample-video.mp4');
+    fs.writeFileSync(path.join(assetsDir, 'model.glb'), fs.existsSync(refGlb) ? fs.readFileSync(refGlb) : makeMinimalGlb());
+    fs.writeFileSync(path.join(assetsDir, 'clip.wav'), makeTestWav(2));
+    fs.writeFileSync(path.join(assetsDir, 'clip.mp4'), fs.existsSync(refMp4) ? fs.readFileSync(refMp4) : makeMinimalMp4(3500));
+
+    // 直接資產模式：4 頁（3D、墨跡、音訊、影片）
+    fs.writeFileSync(path.join(slidesDir, 'slide_1.svg'), `${SVG_HEAD}
+  <rect width="1920" height="1080" fill="#F6F4EF"/>
+  <g id="model-direct" data-pptx-native="model3d">
+    <metadata>{"box":[620,300,680,480],"src":"assets/model.glb"}</metadata>
+    <rect x="620" y="300" width="680" height="480" fill="#E5E2DC"/>
+  </g>
+</svg>`, 'utf8');
+
+    fs.writeFileSync(path.join(slidesDir, 'slide_2.svg'), `${SVG_HEAD}
+  <rect width="1920" height="1080" fill="#F6F4EF"/>
+  <g id="ink-direct" data-pptx-native="ink">
+    <metadata>{"box":[460,340,1000,420],"strokes":[{"color":"#004F8B","widthMm":1.4,"points":[[0.05,0.7],[0.35,0.25],[0.65,0.75],[0.95,0.3]]}]}</metadata>
+    <path d="M 510 634 L 810 445 L 1110 655 L 1410 466" stroke="#004F8B" stroke-width="8" fill="none"/>
+  </g>
+</svg>`, 'utf8');
+
+    fs.writeFileSync(path.join(slidesDir, 'slide_3.svg'), `${SVG_HEAD}
+  <rect width="1920" height="1080" fill="#F6F4EF"/>
+  <g id="audio-direct" data-pptx-native="audio">
+    <metadata>{"box":[840,340,240,240],"src":"assets/clip.wav","volume":85}</metadata>
+    <rect x="840" y="340" width="240" height="240" fill="#DCE8EE"/>
+  </g>
+  <rect id="btn-audio-play" x="480" y="680" width="240" height="90" fill="#007E75"/>
+  <rect id="btn-audio-pause" x="840" y="680" width="240" height="90" fill="#CE8422"/>
+  <rect id="btn-audio-stop" x="1200" y="680" width="240" height="90" fill="#A83A32"/>
+</svg>`, 'utf8');
+
+    fs.writeFileSync(path.join(slidesDir, 'slide_4.svg'), `${SVG_HEAD}
+  <rect width="1920" height="1080" fill="#F6F4EF"/>
+  <g id="video-direct" data-pptx-native="video">
+    <metadata>{"box":[520,260,880,495],"src":"assets/clip.mp4"}</metadata>
+    <rect x="520" y="260" width="880" height="495" fill="#173649"/>
+  </g>
+  <rect id="btn-video-play" x="480" y="820" width="240" height="90" fill="#007E75"/>
+  <rect id="btn-video-pause" x="840" y="820" width="240" height="90" fill="#CE8422"/>
+  <rect id="btn-video-stop" x="1200" y="820" width="240" height="90" fill="#A83A32"/>
+</svg>`, 'utf8');
+
+    fs.writeFileSync(path.join(project, 'show.json'), JSON.stringify({
+        animations: {
+            slide_1: [
+                { target: 'model-direct', effect: 'preset', preset: 'entr.60', durationMs: 1400 },
+                { target: 'model-direct', effect: 'preset', preset: 'emph.37', durationMs: 2000 },
+                { target: 'model-direct', effect: 'preset', preset: 'emph.38', durationMs: 1800 },
+                { target: 'model-direct', effect: 'preset', preset: 'emph.39', durationMs: 1600 },
+                { target: 'model-direct', effect: 'preset', preset: 'exit.60', durationMs: 1400 }
+            ],
+            slide_2: [
+                { target: 'ink-direct', effect: 'inkReplay', durationMs: 2200 },
+                { target: 'ink-direct', effect: 'inkRewind', durationMs: 1800 }
+            ],
+            slide_3: [
+                { target: 'audio-direct', effect: 'mediaPlay', trigger: 'btn-audio-play' },
+                { target: 'audio-direct', effect: 'mediaPause', trigger: 'btn-audio-pause' },
+                { target: 'audio-direct', effect: 'mediaStop', trigger: 'btn-audio-stop' }
+            ],
+            slide_4: [
+                { target: 'video-direct', effect: 'preset', preset: 'mediacall.1', trigger: 'btn-video-play' },
+                { target: 'video-direct', effect: 'preset', preset: 'mediacall.2', trigger: 'btn-video-pause' },
+                { target: 'video-direct', effect: 'preset', preset: 'mediacall.3', trigger: 'btn-video-stop' }
+            ]
+        }
+    }), 'utf8');
+
+    const directPptx = await engine.compileProject(project, 'special-direct.pptx', { screenshot: false });
+    const directHealth = await checkHealth(directPptx, project);
+    assert.strictEqual(directHealth.passed, true, `原生特殊物件 PPTX 健康檢查應通過：${JSON.stringify(directHealth.issues)}`);
+    assert.strictEqual(directHealth.warnings, 0, `原生 3D 座標不應觸發 H04 警告：${JSON.stringify(directHealth.issues)}`);
+
+    const dZip = await JSZip.loadAsync(fs.readFileSync(directPptx));
+    const typesXml = await dZip.file('[Content_Types].xml').async('string');
+    assert.match(typesXml, /Extension="glb"[^>]*ContentType="model\/gltf\.binary"/);
+    assert.match(typesXml, /ContentType="application\/inkml\+xml"/);
+    assert.match(typesXml, /Extension="wav"[^>]*ContentType="audio\/x-wav"/);
+    assert.match(typesXml, /Extension="mp4"[^>]*ContentType="video\/mp4"/);
+
+    // 核對第 1 頁 3D 模型與 5 種原生 3D 預設
+    const s1Xml = await dZip.file('ppt/slides/slide1.xml').async('string');
+    const s1Rels = await dZip.file('ppt/slides/_rels/slide1.xml.rels').async('string');
+    assert.match(s1Xml, /<am3d:model3d r:embed="rId\d+"/);
+    assert.match(s1Xml, /<mc:Fallback><p:pic>[\s\S]*name="model-direct"/);
+    assert.match(s1Rels, /2017\/06\/relationships\/model3d/);
+    const m3dSpid = /<p:cNvPr id="(\d+)" name="model-direct"/.exec(s1Xml)?.[1];
+    assert.ok(m3dSpid, '應有 model-direct spid');
+    for (const pattern of [
+        /presetID="60" presetClass="entr" presetSubtype="128"/,
+        /presetID="37" presetClass="emph" presetSubtype="128"/,
+        /presetID="38" presetClass="emph" presetSubtype="128"/,
+        /presetID="39" presetClass="emph" presetSubtype="2"/,
+        /presetID="60" presetClass="exit" presetSubtype="128"/
+    ]) {
+        assert.match(s1Xml, pattern);
+    }
+    assert.ok(s1Xml.includes(`<p:spTgt spid="${m3dSpid}"/>`), '3D 動畫應指向實際 3D 物件 spid');
+
+    // 核對第 2 頁原生墨跡與 Replay / Rewind
+    const s2Xml = await dZip.file('ppt/slides/slide2.xml').async('string');
+    const s2Rels = await dZip.file('ppt/slides/_rels/slide2.xml.rels').async('string');
+    assert.match(s2Xml, /<p:contentPart\b[^>]*r:id="rId\d+"/);
+    assert.match(s2Rels, /relationships\/customXml"[^>]*Target="\.\.\/ink\/[^"]+\.xml"/);
+    const inkSpid = /<p14:cNvPr id="(\d+)" name="ink-direct"/.exec(s2Xml)?.[1];
+    assert.ok(inkSpid, '應有 ink-direct spid');
+    assert.match(s2Xml, /presetID="63" presetClass="entr"[\s\S]*?<p:attrName>drawProgress<\/p:attrName>[\s\S]*?val="0"[\s\S]*?val="1"/);
+    assert.match(s2Xml, /presetID="63" presetClass="exit"[\s\S]*?<p:attrName>drawProgress<\/p:attrName>[\s\S]*?val="1"[\s\S]*?val="0"[\s\S]*?delay="1799"/);
+
+    // 核對第 3 頁音訊媒體節點、雙重關聯與 Play/Pause/Stop 觸發
+    const s3Xml = await dZip.file('ppt/slides/slide3.xml').async('string');
+    const s3Rels = await dZip.file('ppt/slides/_rels/slide3.xml.rels').async('string');
+    assert.match(s3Xml, /<a:audioFile r:link="rId\d+"\/>/);
+    assert.match(s3Xml, /<p14:media\b[^>]*r:embed="rId\d+"\/>/);
+    assert.match(s3Rels, /2006\/relationships\/audio/);
+    assert.match(s3Rels, /2007\/relationships\/media/);
+    assert.match(s3Xml, /<p:audio><p:cMediaNode vol="85000">/);
+    assert.match(s3Xml, /cmd="playFrom\(0\.0\)"[\s\S]*?dur="2000"/);
+    assert.match(s3Xml, /cmd="togglePause"/);
+    assert.match(s3Xml, /cmd="stop"/);
+
+    // 核對第 4 頁影片媒體節點、雙重關聯與 Play/Pause/Stop 觸發
+    const s4Xml = await dZip.file('ppt/slides/slide4.xml').async('string');
+    const s4Rels = await dZip.file('ppt/slides/_rels/slide4.xml.rels').async('string');
+    assert.match(s4Xml, /<a:videoFile r:link="rId\d+"\/>/);
+    assert.match(s4Xml, /<p14:media\b[^>]*r:embed="rId\d+"\/>/);
+    assert.match(s4Rels, /2006\/relationships\/video/);
+    assert.match(s4Rels, /2007\/relationships\/media/);
+    assert.match(s4Xml, /<p:video><p:cMediaNode vol="80000">/);
+    assert.match(s4Xml, /cmd="playFrom\(0\.0\)"/);
+    assert.match(s4Xml, /cmd="togglePause"/);
+    assert.match(s4Xml, /cmd="stop"/);
+
+    // 單物件 PPTX 匯入（fromPptx）往返測試（從剛剛產出的 PPTX 與既有參考樣本匯入，確保所有 rels 與 part 皆無遺漏）
+    const importProject = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-import-special-'));
+    const impSlidesDir = path.join(importProject, 'slides');
+    fs.mkdirSync(impSlidesDir, { recursive: true });
+    fs.copyFileSync(directPptx, path.join(importProject, 'donor.pptx'));
+    const refSpecial = path.join(refDir, 'special-donors.pptx');
+    const refInk = path.join(refDir, 'ink-donor.pptx');
+    const modelSource = fs.existsSync(refSpecial) ? { path: refSpecial, slide: 1, object: 'donor-model' } : { path: 'donor.pptx', slide: 1, object: 'model-direct' };
+    const inkSource = fs.existsSync(refInk) ? { path: refInk, slide: 1, object: '筆跡 1' } : { path: 'donor.pptx', slide: 2, object: 'ink-direct' };
+    const audioSource = fs.existsSync(refSpecial) ? { path: refSpecial, slide: 2, object: 'donor-audio' } : { path: 'donor.pptx', slide: 3, object: 'audio-direct' };
+    const videoSource = fs.existsSync(refSpecial) ? { path: refSpecial, slide: 3, object: 'donor-video' } : { path: 'donor.pptx', slide: 4, object: 'video-direct' };
+
+    fs.writeFileSync(path.join(impSlidesDir, 'slide_1.svg'), `${SVG_HEAD}
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+  <g id="imp-3d" data-pptx-native="model3d"><metadata>${JSON.stringify({ box: [100, 100, 400, 320], fromPptx: modelSource })}</metadata></g>
+  <g id="imp-ink" data-pptx-native="ink"><metadata>${JSON.stringify({ box: [560, 100, 400, 260], fromPptx: inkSource })}</metadata></g>
+  <g id="imp-audio" data-pptx-native="audio"><metadata>${JSON.stringify({ box: [100, 520, 180, 180], fromPptx: audioSource })}</metadata></g>
+  <g id="imp-video" data-pptx-native="video"><metadata>${JSON.stringify({ box: [560, 460, 560, 315], fromPptx: videoSource })}</metadata></g>
+  <rect id="trigger-play" x="1200" y="520" width="220" height="80" fill="#007E75"/>
+</svg>`, 'utf8');
+    fs.writeFileSync(path.join(importProject, 'show.json'), JSON.stringify({
+        animations: {
+            slide_1: [
+                { target: 'imp-3d', effect: 'preset', preset: 'entr.60' },
+                { target: 'imp-ink', effect: 'inkReplay' },
+                { target: 'imp-audio', effect: 'mediaPlay', trigger: 'trigger-play' },
+                { target: 'imp-video', effect: 'mediaPause', trigger: 'trigger-play' }
+            ]
+        }
+    }), 'utf8');
+
+    const importedPptx = await engine.compileProject(importProject, 'special-imported.pptx', { screenshot: false });
+    const impHealth = await checkHealth(importedPptx, importProject);
+    assert.strictEqual(impHealth.passed, true, `匯入模式健康檢查應通過：${JSON.stringify(impHealth.issues)}`);
+    const iZip = await JSZip.loadAsync(fs.readFileSync(importedPptx));
+    const iSlideXml = await iZip.file('ppt/slides/slide1.xml').async('string');
+    const iSlideRels = await parseStringPromise(await iZip.file('ppt/slides/_rels/slide1.xml.rels').async('string'));
+    for (const rel of iSlideRels.Relationships.Relationship) {
+        if (rel.$.TargetMode === 'External') continue;
+        const resolvedPart = path.posix.resolve('/ppt/slides', rel.$.Target).slice(1);
+        assert.ok(iZip.file(resolvedPart), `匯入關聯指向的零件必須存在：${resolvedPart}`);
+    }
+    // 確認所有 cTn id 唯一且四類物件皆以新名稱存在
+    const iTiming = iSlideXml.split('<p:timing>')[1];
+    const iCTnIds = [...iTiming.matchAll(/<p:cTn\b[^>]*\bid="(\d+)"/g)].map(m => Number(m[1]));
+    assert.strictEqual(new Set(iCTnIds).size, iCTnIds.length, '匯入頁所有 cTn id 必須唯一');
+    for (const name of ['imp-3d', 'imp-ink', 'imp-audio', 'imp-video']) {
+        assert.ok(iSlideXml.includes(`name="${name}"`), `匯入頁應包含物件 ${name}`);
+    }
+
+    // 錯誤目標型別在正式 --compile 必須直接拒絕
+    const badProject = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-bad-special-'));
+    fs.mkdirSync(path.join(badProject, 'slides'), { recursive: true });
+    fs.writeFileSync(path.join(badProject, 'slides', 'slide_1.svg'), `${SVG_HEAD}
+  <rect id="plain-box" x="200" y="200" width="300" height="200" fill="#2563EB"/>
+</svg>`, 'utf8');
+    for (const [anim, expectedPattern] of [
+        [{ target: 'plain-box', effect: 'preset', preset: 'entr.60' }, /3D 專用行為/],
+        [{ target: 'plain-box', effect: 'inkReplay' }, /原生墨跡物件/],
+        [{ target: 'plain-box', effect: 'mediaPlay' }, /原生音訊或影片物件/]
+    ]) {
+        fs.writeFileSync(path.join(badProject, 'show.json'), JSON.stringify({ animations: { slide_1: [anim] } }), 'utf8');
+        await assert.rejects(() => engine.compileProject(badProject, 'bad.pptx', { screenshot: false }), expectedPattern);
+    }
+
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(importProject, { recursive: true, force: true });
+    fs.rmSync(badProject, { recursive: true, force: true });
+    console.log('✓ 原生 3D 模型、墨跡重播／倒帶、音訊／影片控制與單物件 PPTX 匯入（含目標防呆與關聯完整性）');
 }
 
 main().catch(err => {

@@ -6,9 +6,173 @@ SVG 仍是每頁的靜態設計稿。PPTX 可以額外保存可編輯資料、�
 
 - **ECMA-376 Part 1** 定義 PresentationML、DrawingML 等標記。**Part 2** 定義套件零件、內容類型及關聯。**Part 3** 定義標記相容與擴充，例如 `mc:Ignorable`、`mc:AlternateContent`。**Part 4** 定義 Transitional 遷移特性。檢查範例時先確認它用的命名空間和 Strict／Transitional 格式。 [ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/)
 - **Microsoft Office 擴充**涵蓋 Morph、Zoom、簡報章節、現代留言、ChartEx 等。查對應規格與目標客戶端版本，依功能選擇相容標記和降級行為。 [MS-PPTX](https://learn.microsoft.com/openspecs/office_standards/ms-pptx/) · [MS-ODRAWXML](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-odrawxml/)
-- **目前的 `--compile`** 讀取 `slides/slide_*.svg`，透過 PptxGenJS 建立文字、圖片、形狀、表格與基本資料圖表，再補入自訂幾何、漸層與原生群組等 DrawingML。原生柱狀圖與折線圖會帶入各自的內嵌工作簿。`master.json` 可建立母片與具名版面，或從 16:9 既有範本匯入一套母片及其版面。`show.json` 可加入互動導覽、章節、隱藏頁與自訂放映。 [SVG Safe Subset](SVG_SAFE_SUBSET.md) · [OOXML 技術資料庫](dev/ooxml_db/INDEX.md)
+- **目前的 `--compile`** 讀取 `slides/slide_*.svg`，透過 PptxGenJS 建立文字、圖片、形狀、表格與基本資料圖表，再補入自訂幾何、漸層與原生群組等 DrawingML。原生柱狀圖與折線圖會帶入各自的內嵌工作簿。`master.json` 可建立母片與具名版面，或從 16:9 既有範本匯入一套母片及其版面。`show.json` 可加入互動導覽、章節、隱藏頁、自訂放映、動畫與轉場。 [SVG Safe Subset](SVG_SAFE_SUBSET.md) · [OOXML 技術資料庫](dev/ooxml_db/INDEX.md)
 
 下表以 **已接入** 標示目前可用的功能。**第一批／第二批／依需求** 是其餘功能的建議接入順序。每列可獨立規劃與驗收。同一列若同時提到 ECMA-376 和 Microsoft 擴充，可先做標準功能，再驗證擴充。
+
+## 原生動畫與轉場
+
+在專案根目錄的 `show.json` 加入下列欄位。若 `slide_2.svg` 含有 `id="answer"` 的文字與 `id="dot"` 的圓形，第一次點擊會讓兩者一起出現，第二次點擊會收起答案。
+
+```json
+{
+  "animations": {
+    "slide_2": [
+      {"target":"answer", "effect":"fadeIn", "durationMs":800},
+      {"target":"dot", "effect":"appear", "start":"withPrevious"},
+      {"target":"answer", "effect":"fadeOut", "start":"click"}
+    ]
+  },
+  "transitions": {
+    "slide_2": {"type":"fade"},
+    "slide_3": {"type":"push", "direction":"l", "speed":"slow", "advanceMs":3500, "onClick":false},
+    "slide_4": {"type":"wipe", "direction":"u"}
+  }
+}
+```
+
+- 動畫依陣列順序播放。`target` 指向同頁具唯一 SVG ID 的可編譯物件。`appear`、`disappear` 預設 1 毫秒，`fadeIn`、`fadeOut` 預設 500 毫秒。`durationMs` 可指定正整數毫秒。
+- `start` 預設為 `click`。同時播放用 `withPrevious`，等前一組全部結束用 `afterPrevious`。若首項使用後兩者，進入頁面就啟動。
+- 轉場設在**即將進入的頁面**。推移與擦除支援 `l/r/u/d` 四個方向，預設向左。`speed` 可設 `slow/med/fast`，預設中速。
+- `advanceMs` 決定**這一頁**多久後換出。放映時啟用「使用排練計時」。預設也可點擊換頁，設 `onClick:false` 可只依計時換頁。
+- 編譯後在 PowerPoint 的「動畫窗格」調整物件效果，在「轉場」調整頁面效果與時間。[OOXML 動畫與轉場映射](dev/ooxml_db/05_Data_Mapping_Nodes/mapping_logic_guide.md)
+
+### PowerPoint 效果接入盤點
+
+下表涵蓋舊版具名效果、已接入的 198 個一般物件原生預設（`effect: "preset"`）與 10 個專用原生物件效果（3D、墨跡、媒體控制）。PowerPoint 的完整效果清單另見 [Microsoft 動畫效果列舉](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.msoanimeffect)。
+
+| 類別 | 已接入 `--compile` | 物件限制／版本條件 | 實機驗收狀態 |
+|---|---|---|---|
+| 進入 | 舊版 `appear`、`fadeIn`、`flyIn`；一般 `preset` 52 項（`entr.1`–`entr.58`）；專用 `entr.60`（3D 進入）、`entr.63`／`inkReplay`（墨跡重播） | 5 項一般預設含逐字迭代；`entr.60` 僅限 `model3d`（PowerPoint 2019／Microsoft 365+）；`entr.63`／`inkReplay` 僅限 `ink`（Microsoft 365／PowerPoint 2021+） | 一般預設已驗收；3D 與墨跡已完成編譯與 XML／關聯檢查，待本機 PowerPoint 實機放映驗收 |
+| 強調 | 舊版 `spin`、`growShrink`；一般 `preset` 30 項（`emph.1`–`emph.36`）；專用 `emph.37`–`emph.39`（3D 轉台／擺動／跳躍旋轉） | 8 項文字專用、1 項填滿專用、1 項描邊專用、7 項逐字迭代、4 項 `indefinite`；`emph.37`–`39` 僅限 `model3d`（PowerPoint 2019／Microsoft 365+） | 一般預設已驗收；3D 強調已完成編譯與 XML 檢查，待本機 PowerPoint 實機放映驗收 |
+| 結束 | 舊版 `disappear`、`fadeOut`、`flyOut`；一般 `preset` 52 項（`exit.1`–`exit.58`）；專用 `exit.60`（3D 離開）、`exit.63`／`inkRewind`（墨跡倒帶） | 5 項一般預設含逐字迭代；`exit.60` 僅限 `model3d`；`exit.63`／`inkRewind` 僅限 `ink`（Microsoft 365／PowerPoint 2021+） | 一般預設已驗收；3D 與墨跡已完成編譯與 XML／關聯檢查，待本機 PowerPoint 實機放映驗收 |
+| 移動路徑 | 自訂直線／折線／三次貝茲曲線 `motionPath`；`preset` 目錄 64 條具名路徑（`path.1`–`path.64`） | 一般物件皆可用 | 已於 Windows PowerPoint 放映驗收代表項目並核對全量時間軸 |
+| 媒體控制 | `mediaPlay`（`mediacall.1`）、`mediaPause`（`mediacall.2`）、`mediaStop`（`mediacall.3`） | 僅限 `audio`／`video` 原生物件，須搭配 `<p:audio>`／`<p:video>` 媒體節點（PowerPoint 2010+ 支援內嵌媒體，MP4 編碼依系統轉碼器而異） | 已完成編譯、媒體零件／雙關聯與觸發檢查，待本機 PowerPoint 實機影音驗收 |
+
+### 原生 3D 模型、墨跡、音訊與影片物件（`data-pptx-native`）
+
+編譯器支援透過頂層 `<g id="..." data-pptx-native="model3d|ink|audio|video">` 搭配直接子元素 `<metadata>` JSON 放入真正的 PowerPoint 原生物件（不以普通 SVG 幾何仿製）。群組內的 SVG 圖元僅供瀏覽器預覽，編譯時會整塊替換為對應的原生 OOXML 結構、套件零件、備援圖與關聯。
+
+支援兩種來源模式（擇一）：
+
+1. **直接素材模式**：
+   - `model3d`：`{"box":[x,y,w,h], "src":"assets/model.glb", "poster":"assets/preview.png"}`（`poster` 選填，省略時自動產生 PNG 備援圖）。
+   - `ink`：`{"box":[x,y,w,h], "strokes":[{"color":"#004F8B","widthMm":1.4,"points":[[0.05,0.7],[0.5,0.2],[0.95,0.6]]}]}` 或 `{"box":[...], "inkml":"assets/ink1.xml"}`（自動建立 `application/inkml+xml` 零件、`p14:contentPart` 與 PNG 備援圖）。
+   - `audio`：`{"box":[x,y,w,h], "src":"assets/clip.wav", "volume":80}`（支援 `.wav`／`.mp3`／`.m4a`，WAV 自動解析毫秒時長）。
+   - `video`：`{"box":[x,y,w,h], "src":"assets/clip.mp4", "volume":80}`（支援 `.mp4`／`.mov`／`.wmv`，MP4 自動解析 `mvhd` 毫秒時長）。
+2. **本機 PPTX 單物件匯入模式（`fromPptx`）**：
+   - 適用於保留 PowerPoint 實機建立的複雜 3D 相機／燈光、手寫墨跡 InkML 或媒體封面圖：
+   - `{"box":[x,y,w,h], "fromPptx":{"path":"assets/special-donors.pptx", "slide":1, "object":"donor-model"}}`（`slide` 從 1 起算預設 `1`；`object` 省略時自動選取該頁唯一符合 `data-pptx-native` 型別的物件）。
+   - 編譯器會驗證來源物件型別、複製所有引用零件與子關聯、重寫 `r:id`/`r:embed`/`r:link`、配置頁內唯一 `spid`（`mc:Choice` 與 `mc:Fallback` 共用同一 ID 與名稱）並套用 SVG `box` 座標。
+
+```json
+{
+  "animations": {
+    "slide_65": [
+      {"target":"demo-model3d", "effect":"preset", "preset":"entr.60", "durationMs":1400},
+      {"target":"demo-model3d", "effect":"preset", "preset":"emph.37", "durationMs":2000},
+      {"target":"demo-model3d", "effect":"preset", "preset":"emph.38", "durationMs":1800},
+      {"target":"demo-model3d", "effect":"preset", "preset":"emph.39", "durationMs":1800},
+      {"target":"demo-model3d", "effect":"preset", "preset":"exit.60", "durationMs":1400}
+    ],
+    "slide_66": [
+      {"target":"demo-ink", "effect":"inkReplay", "durationMs":2000},
+      {"target":"demo-ink", "effect":"inkRewind", "durationMs":2000}
+    ],
+    "slide_67": [
+      {"target":"demo-audio", "effect":"mediaPlay", "trigger":"audio-play"},
+      {"target":"demo-audio", "effect":"mediaPause", "trigger":"audio-pause"},
+      {"target":"demo-audio", "effect":"mediaStop", "trigger":"audio-stop"}
+    ]
+  }
+}
+```
+
+- **嚴格目標防呆**：3D 預設（`entr.60`、`emph.37`–`39`、`exit.60`）套用到非 `model3d`、墨跡效果（`inkReplay`/`inkRewind`/`entr.63`/`exit.63`）套用到非 `ink`、媒體控制（`mediaPlay`/`mediaPause`/`mediaStop`/`mediacall.1`–`3`）套用到非 `audio`/`video` 時，編譯器皆會明確報錯拒絕。
+- **已知版本限制**：
+  - 原生 3D 模型與 3D 動畫（`am3d:model3d`、`3d.*`）需 Microsoft 365 或 PowerPoint 2019 以上版本；舊版會透過 `mc:Fallback` 顯示靜態備援圖。
+  - 墨跡重播／倒帶（`presetID="63"`、`drawProgress`）需 Microsoft 365 或 PowerPoint 2021 以上版本；舊版僅顯示 `mc:Fallback` 備援圖，不播放筆跡動畫。
+  - 內嵌音訊／影片需桌面版 PowerPoint 2010+，且實際影音播放取決於作業系統解碼器（MP4 建議 H.264/AAC、WAV 建議 PCM）。
+  - 僅通過 `--compile` 與 XML／關聯檢查不代表已驗證實機渲染或有聲播放，交付前仍須在 Windows 桌面版 PowerPoint 實機操作驗收。
+
+### 原生預設動畫目錄（`effect: "preset"`）
+
+若要直接套用 PowerPoint 原生動畫預設，在 `show.json` 使用 `"effect": "preset"` 搭配 `"preset": "<類別>.<presetID>"`（類別接受 `entr`、`emph`、`exit`、`path`）。所有舊版 `effect`、`start`、`durationMs`、`trigger` 與 `byParagraph` 維持完全相容。
+
+```json
+{
+  "animations": {
+    "slide_35": [
+      {"target":"card", "effect":"preset", "preset":"entr.22", "start":"click", "durationMs":500},
+      {"target":"headline", "effect":"preset", "preset":"emph.3", "start":"afterPrevious", "durationMs":800},
+      {"target":"dot", "effect":"preset", "preset":"path.1", "start":"withPrevious", "durationMs":1600},
+      {"target":"card", "effect":"preset", "preset":"exit.23", "start":"click", "durationMs":500}
+    ]
+  }
+}
+```
+
+- **可用目錄**：一般物件預設共 198 項（52 進入、30 強調、52 結束、64 路徑），專用原生物件預設共 10 項（5 項 3D、2 項墨跡、3 項媒體控制），完整對照表見 `utils/pptx/animation_presets.json`。
+- **時間與啟動方式**：省略 `durationMs` 時採用該預設的原生預設時間（`mediaPlay`／`mediacall.1` 會優先採用實際音訊／影片解析出的毫秒時長）；指定正整數毫秒會依比例重寫內部各階段 `dur` 與 `delay`，結束類的隱藏切換會對齊 `durationMs - 1`。4 項 `indefinite` 樣式設定（`emph.2`、`emph.5`、`emph.9`、`emph.15`）保留原生 `dur="indefinite"`，以免改為有限時間後效果還原。可搭配 `start`（`click`、`withPrevious`、`afterPrevious`）與 `trigger`。
+- **物件與互斥限制**：
+  - `effect: "preset"` 與專用具名效果（`inkReplay`、`inkRewind`、`mediaPlay`、`mediaPause`、`mediaStop`）不可混用舊版參數（`direction`、`degrees`、`scalePercent`、`points`、`segments`、`byParagraph`）。
+  - 5 項 3D 專用預設（`entr.60`、`emph.37`、`emph.38`、`emph.39`、`exit.60`）僅可套用於 `data-pptx-native="model3d"`；墨跡重播／倒帶（`entr.63`／`exit.63`、`inkReplay`／`inkRewind`）僅可套用於 `data-pptx-native="ink"`；媒體控制（`mediacall.1`–`3`、`mediaPlay`／`mediaPause`／`mediaStop`）僅可套用於 `data-pptx-native="audio"` 或 `"video"`。套用於一般 SVG 物件時編譯器會明確拒絕。
+  - 8 項文字專用效果（`emph.2`、`emph.3`、`emph.4`、`emph.5`、`emph.10`、`emph.15`、`emph.18`、`emph.31`）須指向含文字的 `<text>` 物件才有視覺變化；`emph.1` 作用於填滿、`emph.7` 作用於描邊。
+  - 動畫庫的脈衝（Pulse）使用 `emph.26`，VBA 對應名稱為 `msoAnimEffectFlashBulb`。
+
+### 飛入、飛出、放大／縮小與曲線路徑
+
+在 SVG 為原生物件加上 `id="marker"`、`id="badge"` 或 `id="dot"`，再於 `show.json` 指定同頁目標。
+
+```json
+{
+  "animations": {
+    "slide_32": [
+      {"target":"marker","effect":"flyIn","direction":"left","durationMs":900},
+      {"target":"marker","effect":"flyOut","direction":"topRight","durationMs":900}
+    ],
+    "slide_33": [{"target":"badge","effect":"growShrink","scalePercent":65}],
+    "slide_34": [
+      {"target":"dot","effect":"motionPath","segments":[["C",0.12,-0.40,0.34,-0.40,0.46,0],["L",0.65,0]],"durationMs":2400}
+    ]
+  }
+}
+```
+
+- **飛入／飛出**的 `direction` 分別是來源與離開的邊。可用 `top`、`right`、`bottom`、`left`、`topRight`、`bottomRight`、`topLeft`、`bottomLeft`。預設從下方飛入或往下飛出，時間為 500 毫秒。
+- **放大／縮小**以物件中心為基準等比例改變大小，動畫完成後保留結果。用 `scalePercent` 指定原尺寸的百分比，接受 1 到 1000。預設為 150%，時間為 2000 毫秒。
+- **自訂路徑**可擇一填寫 `points` 或 `segments`。路徑從物件原位開始。`["L",x,y]` 指定直線終點，`["C",x1,y1,x2,y2,x,y]` 依序指定兩個控制點和終點。所有座標都是相對同一原點的頁寬／頁高比例，正值向右或向下。
+
+### 旋轉、路徑、段落與物件觸發
+
+以下欄位沿用專案根目錄的 `show.json`。每個 `target` 和 `trigger` 都是同頁 SVG 的物件 ID。
+
+```json
+{
+  "animations": {
+    "slide_27": [
+      {"target":"needle","effect":"spin","degrees":90,"durationMs":850},
+      {"target":"dot","effect":"motionPath","points":[[0.23,0],[0.23,-0.16]],"durationMs":1100}
+    ],
+    "slide_28": [{"target":"steps","effect":"appear","byParagraph":true}],
+    "slide_29": [{"target":"answer","effect":"fadeIn","trigger":"button"}]
+  },
+  "transitions": {"slide_31":{"type":"morph","speed":"slow"}}
+}
+```
+
+- **旋轉強調**以物件中心為軸，正角度順時針，預設一圈。自訂折線路徑從原位開始，每個點都是相對起點的位移，單位是頁寬和頁高的比例。範例先向右走 23% 頁寬，再向上走 16% 頁高。
+- **逐段播放**可用出現、消失、淡入或淡出。把同一種文字樣式的各段放在同一個 `<text data-pptx-paragraphs="">`，每段一個純文字 `<tspan>`。SVG 的座標控制預覽；PowerPoint 使用可編輯段落排版。第一段沿用 `start`，其後每按一下播放一段。
+- **指定物件觸發**時，替按鈕和答案使用各自的 ID，將 `trigger` 指向按鈕。相同按鈕綁定的效果會一起啟動。放映時可點按按鈕，或用 Tab 選取後按 Enter。
+- **物件 Morph**設在後一頁。在相鄰兩頁要配對的圖形上使用相同、以 `!!` 開頭的 ID，例如 `id="!!sample"`。後一頁改變位置或大小即可。相容性分支提供淡化。
+
+```xml
+<text id="steps" data-pptx-paragraphs="" font-size="64" fill="#007E75">
+  <tspan x="240" y="480">觀察現況</tspan>
+  <tspan x="240" y="580">提出假設</tspan>
+  <tspan x="240" y="680">驗證結果</tspan>
+</text>
+```
 
 ## 講者備忘稿
 
@@ -376,17 +540,17 @@ node engine.js --compile "<專案絕對路徑>"
 
 | 功能 | OOXML 入口 | 接入順序 | PowerPoint 驗收 |
 | --- | --- | --- | --- |
-| 基本轉場與自動換頁 | `p:transition`、換頁條件及時間 | 第一批 | 放映時驗證淡化或推移、點擊換頁和定時換頁 |
-| 物件動畫 | `p:timing`、`p:seq`、`p:par`、`p:spTgt` 等 | 第二批 | 在動畫窗格核對進入、強調、退出、移動路徑、依段落播放，以及點擊／與前動畫同時／接續前動畫 |
-| 點擊物件觸發動畫 | Timing 條件、目標物件 ID | 第二批 | 點指定物件才顯示提示、揭曉答案或啟動播放 |
-| Morph 平滑轉場 | MS-PPTX Morph 擴充、前後頁可配對物件 | 第二批 | 兩頁共用物件在放映時平滑移動、縮放或旋轉，驗證指定客戶端與降級轉場 |
+| 基本轉場與自動換頁 | `p:transition`、換頁條件及時間 | 已接入淡化、推移與擦除 | 放映時驗證淡化或推移、點擊換頁和定時換頁 |
+| 物件動畫 | `p:timing`、`p:seq`、`p:par`、`p:spTgt` 等 | 已接入舊版動畫、198 項一般物件原生預設（`effect: "preset"`），以及 10 項專用原生物件效果（3D 進入／轉台／擺動／跳躍旋轉／離開、墨跡重播／倒帶、音訊／影片播放／暫停／停止） | 在動畫窗格核對進入、強調、退出、移動路徑、依段落播放、3D／墨跡／媒體控制與觸發；3D／墨跡／媒體須實機放映確認視覺與聲音 |
+| 點擊物件觸發動畫 | Timing 條件、目標物件 ID | 已接入 | 點指定物件才顯示提示、揭曉答案或啟動播放 |
+| Morph 平滑轉場 | MS-PPTX Morph 擴充、前後頁可配對物件 | 已接入物件 Morph | 兩頁共用物件在放映時平滑移動、縮放或旋轉，驗證指定客戶端與降級轉場 |
 | 超連結及動作按鈕 | `a:hlinkClick`、動作及相關關聯 | 已接入點擊式連結、動作按鈕與互動目錄 | 逐一操作目錄、返回按鈕、前後頁與外部超連結。插頁或換序後仍到預期目標 |
 | Slide／Section／Summary Zoom | MS-PPTX Zoom 擴充、目標投影片或章節、縮圖資源 | 第二批 | 從目錄進入指定內容、放映後返回 Zoom，驗證低版本的連結行為 |
 | 展示機與自動循環放映 | Presentation Properties part、`p:showPr` | 依需求 | 從頭到尾播放一輪，驗證自動換頁、循環和互動按鈕 |
-| 內嵌或連結的音訊、影片 | Media parts、`p:pic`、`p:timing` 及依版本使用的媒體擴充 | 第二批 | 在目標環境檢查封面圖、預定起訖與播放模式。內嵌媒體另測離線播放 |
+| 內嵌或連結的音訊、影片 | Media parts、`p:pic`、`a:audioFile`／`a:videoFile`、`p14:media`、`p:audio`／`p:video`、`p:timing` | 已接入內嵌音訊／影片（直接素材與單物件 PPTX 匯入）及 Play／Pause／Stop 播放控制 | 在目標環境檢查封面圖、點擊與按鈕控制播放／暫停／停止及離線聲音與畫面輸出 |
 | 影片字幕、錄製旁白及排練計時 | 媒體、計時及字幕相關 Office 擴充，依功能比對 PowerPoint 樣檔 | 依需求 | 確認字幕可切換、旁白和動畫同步，以及換頁時間符合錄製結果 |
 | 內嵌檔案與 OLE 物件 | `p:oleObj`、Embedded Object／Package part、預覽圖 | 依需求 | 確認預覽圖與雙擊編輯行為符合目標 PowerPoint 環境 |
-| 3D 模型 | Office Model3D 擴充、模型及備援圖 | 依需求 | 檢查旋轉、視角與支援客戶端的播放效果 |
+| 3D 模型與原生墨跡 | `am3d:model3d`（GLB + 備援圖）、`p14:contentPart`（InkML + 備援圖） | 已接入直接建立與單物件 PPTX 匯入，以及 5 項 3D 動畫與墨跡重播／倒帶 | 檢查 3D 轉台／擺動／跳躍旋轉與墨跡筆畫重播／倒帶在 Microsoft 365 實機放映效果，及低版本備援圖降級 |
 
 行為參考 [投影片和轉場](https://learn.microsoft.com/en-us/office/open-xml/presentation/working-with-presentation-slides) · [動畫](https://learn.microsoft.com/en-us/office/open-xml/presentation/working-with-animation) · [Morph 擴充](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-pptx/68d26d78-f7f5-47ab-835d-4e6c82ff39f0) · [使用 Zoom](https://support.microsoft.com/en-us/powerpoint/use-zoom-for-powerpoint-to-bring-your-presentation-to-life) · [錄製簡報](https://support.microsoft.com/en-us/powerpoint/record-your-presentation) · [3D 模型擴充](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-odrawxml/beaffdcf-4929-45b9-9626-b4659e71af0b)
 

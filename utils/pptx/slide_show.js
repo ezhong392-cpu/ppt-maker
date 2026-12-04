@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { readMotion, applyMotion, requiredKindForAnimation, assertCompatibleTargetKind } = require('./slide_motion');
 const { PRESENTATION, REL_NS, escapeXml, parsePart, resolveTarget, relativeTarget,
     readRelationships, writeRelationships, addRelationship } = require('./package_parts');
 
@@ -29,7 +30,7 @@ function readShowConfig(projectPath, slideSvgs) {
     try { spec = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch (error) { fail(error.message); }
     if (!isObject(spec)) fail('須為放映設定物件。');
     for (const key of Object.keys(spec)) {
-        if (!['sections', 'hidden', 'shows', 'links'].includes(key)) fail(`未知欄位 ${key}。`);
+        if (!['sections', 'hidden', 'shows', 'links', 'animations', 'transitions'].includes(key)) fail(`未知欄位 ${key}。`);
     }
     const stems = slideSvgs.map(svg => path.parse(svg).name);
     const order = new Map(stems.map((stem, index) => [stem, index]));
@@ -96,10 +97,23 @@ function readShowConfig(projectPath, slideSvgs) {
         }
         links.set(stem, page);
     }
-    return { file, stems, hidden, sections: ranges, shows, links };
+    return { file, stems, hidden, sections: ranges, shows, links, motion: readMotion(spec, order, fail) };
 }
 
-function verifyShowObjects(config, stem, objectNames) {
+function verifyShowObjects(config, stem, objectNames, objectKinds = new Map()) {
+    const available = new Set(objectNames.values());
+    for (const anim of config?.motion?.get(stem)?.animations || []) {
+        const { target, trigger } = anim;
+        for (const name of trigger ? [target, trigger] : [target]) {
+            if (!available.has(name)) throw new Error(`${config.file}: animations.${stem} 找不到可編譯的 SVG 物件 ${name}。`);
+        }
+        const requiredKind = requiredKindForAnimation(anim);
+        if (requiredKind) {
+            const actualKind = objectKinds.get(target) || 'general';
+            const effectLabel = anim.effect === 'preset' ? anim.preset : anim.effect;
+            assertCompatibleTargetKind(requiredKind, actualKind, target, `${config.file}: animations.${stem}`, effectLabel);
+        }
+    }
     const links = config?.links.get(stem);
     if (!links?.size) return;
     const names = [...objectNames.values()];
@@ -151,7 +165,7 @@ function clickXml(link, config, slides, part, relationships) {
         `${link.tooltip ? ` tooltip="${escapeXml(link.tooltip)}"` : ''}/>`;
 }
 
-async function applySlideShow(zip, config) {
+async function applySlideShow(zip, config, mediaMetaBySlide = new Map()) {
     const { presentation } = await parsePart(zip, PRESENTATION);
     const relationships = await readRelationships(zip, PRESENTATION);
     const targets = new Map(relationships.filter(rel => rel.Type === REL_NS + 'slide')
@@ -161,9 +175,11 @@ async function applySlideShow(zip, config) {
         const { id, 'r:id': rid } = ids[index].$;
         return [stem, { id, rid, part: targets.get(rid) }];
     }));
+    const stemByPart = new Map([...slides.entries()].map(([stem, info]) => [info.part, stem]));
+    const mediaStems = [...mediaMetaBySlide.keys()].map(part => stemByPart.get(part)).filter(Boolean);
     const xml = await zip.file(PRESENTATION).async('string');
     if (config.sections.length || config.shows.size) zip.file(PRESENTATION, updateShowLists(xml, config, slides));
-    for (const stem of new Set([...config.hidden, ...config.links.keys()])) {
+    for (const stem of new Set([...config.hidden, ...config.links.keys(), ...config.motion.keys(), ...mediaStems])) {
         const { part } = slides.get(stem);
         let xml = await zip.file(part).async('string');
         if (config.hidden.has(stem)) xml = xml.replace(/<p:sld\b(?=[\s>])/, '$& show="0"');
@@ -181,8 +197,15 @@ async function applySlideShow(zip, config) {
             if (byName.size) throw new Error(`${config.file}: ${stem} 找不到 PPTX 連結物件 ${[...byName.keys()].join(', ')}。`);
             writeRelationships(zip, part, rels);
         }
-        zip.file(part, xml);
+        zip.file(part, applyMotion(xml, config.motion.get(stem), stem, mediaMetaBySlide.get(part)));
     }
 }
 
-module.exports = { readShowConfig, verifyShowObjects, applySlideShow };
+async function ensureMediaTimings(zip, mediaMetaBySlide = new Map()) {
+    for (const [part, mediaMeta] of mediaMetaBySlide.entries()) {
+        const xml = await zip.file(part).async('string');
+        zip.file(part, applyMotion(xml, null, part, mediaMeta));
+    }
+}
+
+module.exports = { readShowConfig, verifyShowObjects, applySlideShow, ensureMediaTimings };

@@ -1,37 +1,96 @@
 {
   "animations": {
     "root": "p:timing",
-    "container": "p:tnLst/p:par/p:tn/p:childTnLst/p:seq",
+    "container": "p:tnLst/p:par/p:cTn/p:childTnLst/p:seq",
     "presets": {
       "fade": {
-        "type": "entrance",
-        "node": "p:anim",
-        "attr": "opacity",
-        "from": "0",
-        "to": "1"
+        "node": "p:animEffect",
+        "filter": "fade",
+        "transition": [
+          "in",
+          "out"
+        ],
+        "presetID": 10
       },
       "fly": {
-        "type": "entrance",
+        "effects": ["flyIn", "flyOut"],
+        "presetClass": ["entr", "exit"],
+        "presetID": 2,
+        "nodes": ["p:set", "p:anim"],
+        "presetSubtype": {
+          "top": 1, "right": 2, "bottom": 4, "left": 8,
+          "topRight": 3, "bottomRight": 6, "topLeft": 9, "bottomLeft": 12
+        }
+      },
+      "growShrink": {
+        "presetClass": "emph",
+        "presetID": 6,
+        "node": "p:animScale/p:by",
+        "unitsPerPercent": 1000
+      },
+      "motionPath": {
+        "presetClass": "path",
+        "presetID": 0,
         "node": "p:animMotion",
-        "path": "M 0 0 L {{destX}} {{destY}}"
+        "commands": ["M", "L", "C", "E"]
       },
       "zoom": {
-        "type": "entrance",
-        "node": "p:animScale",
-        "from": "0,0",
-        "to": "100,100"
+        "status": "presetCatalog",
+        "presets": ["entr.23", "exit.23"],
+        "type": "entrance/exit",
+        "node": "p:anim"
       },
       "pulse": {
+        "status": "implemented",
         "type": "emphasis",
-        "node": "p:animScale",
-        "repeatCount": "indefinite",
-        "autoReverse": "true"
+        "preset": "emph.26",
+        "msoId": 75,
+        "nodes": ["p:animEffect", "p:animScale"],
+        "note": "Windows PowerPoint gallery Pulse matches the OOXML emitted by legacy VBA msoAnimEffectFlashBulb."
       }
     },
+    "presetCatalog": {
+      "effect": "preset",
+      "keyPattern": "^(entr|emph|exit|path|mediacall)\\.\\d+$",
+      "dataFile": "utils/pptx/animation_presets.json",
+      "extractor": "utils/pptx/extract_animation_presets.js",
+      "generalCount": 198,
+      "specialCount": 10,
+      "byClass": {
+        "entr": 52,
+        "emph": 30,
+        "exit": 52,
+        "path": 64
+      },
+      "specialPresets": {
+        "model3d": ["entr.60", "emph.37", "emph.38", "emph.39", "exit.60"],
+        "ink": ["entr.63", "exit.63"],
+        "media": ["mediacall.1", "mediacall.2", "mediacall.3"]
+      },
+      "specialAliases": {
+        "inkReplay": "entr.63",
+        "inkRewind": "exit.63",
+        "mediaPlay": "mediacall.1",
+        "mediaPause": "mediacall.2",
+        "mediaStop": "mediacall.3"
+      },
+      "excluded3d": ["entr.60", "emph.37", "emph.38", "emph.39", "exit.60"],
+      "objectRequirements": {
+        "textOnly": ["emph.2", "emph.3", "emph.4", "emph.5", "emph.10", "emph.15", "emph.18", "emph.31"],
+        "shapeFillOnly": ["emph.1"],
+        "shapeStrokeOnly": ["emph.7"],
+        "model3dOnly": ["entr.60", "emph.37", "emph.38", "emph.39", "exit.60"],
+        "inkOnly": ["entr.63", "exit.63"],
+        "mediaOnly": ["mediacall.1", "mediacall.2", "mediacall.3"],
+        "letterIterateCount": 17,
+        "indefiniteDuration": ["emph.2", "emph.5", "emph.9", "emph.15"]
+      },
+      "pendingSamples": []
+    },
     "trigger": {
-      "click": "onBegin",
-      "afterPrevious": "onAfter",
-      "withPrevious": "onWith"
+      "click": "clickEffect",
+      "afterPrevious": "afterEffect",
+      "withPrevious": "withEffect"
     }
   },
   "transitions": {
@@ -40,7 +99,8 @@
       "push": "push",
       "wipe": "wipe",
       "checker": "checker",
-      "dissolve": "dissolve"
+      "dissolve": "dissolve",
+      "fade": "fade"
     }
   }
 }

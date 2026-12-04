@@ -8,7 +8,8 @@ const path = require('path');
 const JSZip = require('jszip');
 const { arcToCubicCurves } = require('./svg_path_utils');
 const { applySlideMaster } = require('../pptx/slide_master');
-const { applySlideShow } = require('../pptx/slide_show');
+const { applySlideShow, ensureMediaTimings } = require('../pptx/slide_show');
+const { applySpecialObjects } = require('../pptx/special_objects');
 
 /**
  * 將 SVG path `d` 屬性字串 Token 化並解析為絕對座標指令陣列
@@ -455,7 +456,8 @@ function escapeXmlAttribute(value) {
         .replace(/\r/g, '&#13;').replace(/\n/g, '&#10;').replace(/\t/g, '&#9;');
 }
 
-function applyObjectNamesAndConnections(xml, { objectNames, connections }) {
+function applyObjectNamesAndConnections(xml, { objectNames, connections, specialObjects = [] }) {
+    const specialPlaceholders = new Set(specialObjects.map(item => item.placeholderName));
     const propsPattern = /(<p:cNvPr id="(\d+)" name=")([^"]*)(")/g;
     const shapeIds = new Map();
     const connectorNames = new Map(connections.map(connection => [connection.objectName, connection]));
@@ -496,7 +498,9 @@ function applyObjectNamesAndConnections(xml, { objectNames, connections }) {
         if (connectorNames.size) throw new Error('PPTX 缺少連接線佔位物件。');
     }
 
-    const names = new Map([...objectNames].map(([name, sourceId]) => [escapeXmlAttribute(name), escapeXmlAttribute(sourceId)]));
+    const names = new Map([...objectNames]
+        .filter(([name]) => !specialPlaceholders.has(name))
+        .map(([name, sourceId]) => [escapeXmlAttribute(name), escapeXmlAttribute(sourceId)]));
     return xml.replace(propsPattern, (match, prefix, id, name, suffix) =>
         names.has(name) ? prefix + names.get(name) + suffix : match
     );
@@ -614,12 +618,19 @@ async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(),
         }
     }
 
+    const mediaMetaBySlide = await applySpecialObjects(zip, slideObjects);
+    if (mediaMetaBySlide.size || [...slideObjects.values()].some(obj => obj.specialObjects?.length)) {
+        slideModifiedTotal = true;
+    }
     if (master) {
         await applySlideMaster(zip, master);
         slideModifiedTotal = true;
     }
     if (show) {
-        await applySlideShow(zip, show);
+        await applySlideShow(zip, show, mediaMetaBySlide);
+        slideModifiedTotal = true;
+    } else if (mediaMetaBySlide.size) {
+        await ensureMediaTimings(zip, mediaMetaBySlide);
         slideModifiedTotal = true;
     }
     if (slideModifiedTotal) {

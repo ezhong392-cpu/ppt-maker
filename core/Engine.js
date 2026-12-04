@@ -288,9 +288,9 @@ class Engine {
                     master.pages.set(i + 1, { layout: customLayout, content: res.placeholders });
                 }
 
-                verifyShowObjects(show, stem, res.objectNames);
+                verifyShowObjects(show, stem, res.objectNames, res.objectKinds);
                 Object.assign(replacements, res.replacements);
-                if (res.objectNames?.size || res.connections?.length) {
+                if (res.objectNames?.size || res.connections?.length || res.specialObjects?.length) {
                     slideObjects.set(`ppt/slides/slide${i + 1}.xml`, res);
                 }
                 pathCount = res.nextPathCount;
