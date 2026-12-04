@@ -75,7 +75,7 @@ async function collect(page, svgPath) {
             }
             if (['rect', 'circle', 'ellipse', 'path', 'polygon', 'polyline', 'line'].includes(tag)) {
                 const fill = hex(cs.fill), stroke = hex(cs.stroke);
-                if (fill) colors.push(fill);
+                if (fill && tag !== 'line') colors.push(fill); // <line> 沒有填色，預設的黑色 fill 不會畫出來
                 if (stroke && parseFloat(cs.strokeWidth) > 0) colors.push(stroke);
                 const hasPaint = cs.fill !== 'none' || (cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0);
                 if (tag === 'rect' && hasPaint) {

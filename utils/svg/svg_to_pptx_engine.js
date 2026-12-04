@@ -985,6 +985,13 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         content: node.textContent,
                         paragraphs: node.hasAttribute('data-pptx-paragraphs')
                             ? Array.from(node.children, span => span.textContent.trim()) : null,
+                        // 段落間距：取各 tspan 的 y 差平均，讓 PowerPoint 行距跟 SVG 預覽一致
+                        paragraphGap: (() => {
+                            if (!node.hasAttribute('data-pptx-paragraphs')) return null;
+                            const ys = Array.from(node.children, span => parseFloat(span.getAttribute('y')));
+                            if (ys.length < 2 || ys.some(Number.isNaN)) return null;
+                            return (ys[ys.length - 1] - ys[0]) / (ys.length - 1) * fontScale;
+                        })(),
                         fontSize: parseFloat(style.fontSize || '16') * fontScale,
                         fontFamily: declaredFont(node),
                         fontWeight: style.fontWeight || 'normal',
@@ -1361,6 +1368,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 if (!textInfo.paragraphs.length || textInfo.paragraphs.some(text => !text))
                     throw new Error(`${svgPath}: data-pptx-paragraphs 需要非空的 tspan 段落。`);
                 textOpts.color = textInfo.color !== 'none' ? textInfo.color : '000000';
+                if (textInfo.paragraphGap > 0) textOpts.lineSpacing = textInfo.paragraphGap * 0.5;
                 slide.addText(textInfo.paragraphs.join('\n'), textOpts);
             } else if (textRuns && textRuns.length > 1) {
                 const runs = textRuns.map(run => ({

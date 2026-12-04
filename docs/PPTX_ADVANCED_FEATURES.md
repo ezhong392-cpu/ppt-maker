@@ -265,6 +265,12 @@ node engine.js --compile "<專案絕對路徑>"
 </g>
 ```
 
+表格與圖表預設用綠色系。要配合簡報色票時，在 JSON 加選填的 `colors`，每個欄位都可省略：`text`（文字與座標軸標籤）、`header`（表格標題列底色）、`headerText`（標題列文字）、`rows`（表格內容列輪替底色陣列）、`border`（框線與圖表格線）、`series`（圖表各組資料的顏色陣列）。色碼用 6 位 Hex，例如：
+
+```json
+"colors": {"text":"#1F2933", "header":"#1F2933", "headerText":"#F2EBDD", "rows":["#F2EBDD","#E9E1D1"], "border":"#C9BFAE", "series":["#B8432F"]}
+```
+
 執行 `node engine.js --compile "<專案絕對路徑>"`。在 PowerPoint 點一下表格儲存格即可修改，或從表格版面配置插入列。圖表可右鍵選「編輯資料」，修改內嵌工作簿中的數值後確認圖表同步更新。重新編譯前，將 PowerPoint 中的修改同步回 SVG 的 JSON 與預覽圖元。 [PptxGenJS 表格 API](https://gitbrent.github.io/PptxGenJS/docs/api-tables/) · [PptxGenJS 圖表 API](https://gitbrent.github.io/PptxGenJS/docs/api-charts/)
 
 ## 原生物件與資料編輯

@@ -15,6 +15,7 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
    - 定義 3 步工作流：確認大綱與風格 $\to$ `slides/` 設計稿 $\to$ 一鍵編譯。
    - Step 1 預設走**快速路線**（用文字確認大綱，不畫逐頁線框稿）；使用者想先看版面時才走**詳細路線**。
    - 嚴格遵守 2 個強制停頓點（Milestones），未經使用者確認嚴禁擅自跳步或自行編譯！
+   - 動畫與轉場是完稿確認後的選用步驟（Step 2.5）：在停頓點 2 先問使用者要不要，同意才讀 `docs/MOTION_GUIDE.md` 規劃。
 2. **`docs/DESIGN_GUIDE.md`（視覺法典）**：
    - 分兩層：**技術規範**（必守：線框稿標準、`wireframe_0.svg` 規格、最小字級、不超框不重疊、轉換陷阱）與**預設風格**（留白、行距、配色、裝飾，使用者或範本沒指定時才用）。
 3. **`docs/PAGE_PATTERNS.md`（參考版面，選用）**：
@@ -34,7 +35,7 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
    - 需要在 PowerPoint 一次換整套配色時，在 `master.json` 定義 `theme.colors`，並讓 SVG、母片和版面使用同樣的初始色碼。詳見[主題色綁定](docs/PPTX_ADVANCED_FEATURES.md#主題色綁定)。
    - 需要母片換字型或統一段落規則時，在 `master.json` 定義 `theme.fonts` 與 `paragraphStyles`。用原生標題與內文預留位置繼承設定。詳見[中英主題字型與段落樣式](docs/PPTX_ADVANCED_FEATURES.md#中英主題字型與段落樣式)。
    - 需要原生背景與主題效果、圖片／表格／圖表預留位置、個別版面覆寫、同檔多套母片，或保留既有公司範本的母片時，使用 [進階母片設定](docs/PPTX_ADVANCED_FEATURES.md#進階母片設定)。測試專案與驗收 PPTX 放在使用者指定的資料夾。
-   - 使用飛入、飛出、旋轉、放大／縮小、自訂直線或曲線路徑、198 種一般原生預設動畫（`effect: "preset"`）、10 種 3D／墨跡／媒體專用效果、逐段播放、指定物件觸發、Morph 或定時換頁時，見[原生動畫與轉場](docs/PPTX_ADVANCED_FEATURES.md#原生動畫與轉場)。
+   - 動畫與轉場的使用時機與份量見 `docs/MOTION_GUIDE.md`（使用者同意加動畫後才讀）。飛入、飛出、旋轉、放大／縮小、自訂直線或曲線路徑、198 種一般原生預設動畫（`effect: "preset"`）、10 種 3D／墨跡／媒體專用效果、逐段播放、指定物件觸發、Morph 或定時換頁的設定語法見[原生動畫與轉場](docs/PPTX_ADVANCED_FEATURES.md#原生動畫與轉場)。
    - 需要可點擊的互動目錄、超連結、放映按鈕、章節、隱藏頁或自訂放映時，在專案根目錄使用 `show.json`，以投影片 SVG 檔名和物件 `id` 指定目標。詳見[放映導覽與自訂放映](docs/PPTX_ADVANCED_FEATURES.md#放映導覽與自訂放映)。
 
 ---
