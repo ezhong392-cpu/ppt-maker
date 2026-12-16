@@ -66,11 +66,11 @@
 
 ## Step D：特效改用安全畫法
 
-PowerPoint 不支援 SVG 濾鏡，想要的效果一律改用以下畫法：
+PowerPoint 不支援 SVG 濾鏡（唯一例外是 `<feDropShadow>` 陰影），想要的效果一律改用以下畫法：
 
 | 想要的效果 | 安全畫法 |
 |---|---|
-| 陰影 | 在主體後方畫一個偏移 (2~4px) 的深色複本，`fill-opacity="0.3"` |
+| 陰影 | 卡片、照片用 `<filter><feDropShadow/></filter>`（見 `docs/SVG_SAFE_SUBSET.md`）；圖示裡的小陰影在主體後方畫一個偏移 (2~4px) 的深色複本，`fill-opacity="0.3"` |
 | 光暈 | 圓形填 `<radialGradient>`，外圈 `stop-opacity="0"` |
 | 霓虹 | 同一形狀畫 2~3 層，越外層越大、越透明 |
 | 立體感 | 每個面各畫一個 `<polygon>`，亮面、側面、暗面用同色系的三種明度 |

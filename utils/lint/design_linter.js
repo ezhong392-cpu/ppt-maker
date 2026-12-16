@@ -3,12 +3,16 @@
  * 職責：用瀏覽器實際渲染 slide SVG，找出排版錯誤，並比對 wireframe_0 的規格。
  *
  * - 錯誤（必須修）：文字超出投影片、文字互相重疊、文字超出所在卡片、字級小於 24px
- * - 警告：同一頁太多包著文字的方塊（方塊病）；使用 wireframe_0 色票以外的顏色、字級不在字體階層內
+ * - 警告：同一頁太多包著文字的方塊（方塊病）；使用 wireframe_0 色票以外的顏色、字級不在字體階層內；
+ *   文字的 AI 味（流行語、對岸用語、半形標點、只有致謝的結尾頁…，見 wording_linter.js）
  * - 元素或其祖先加上 data-lint-ignore 屬性時略過檢查
  */
 
 const path = require('path');
 const { pathToFileURL } = require('url');
+const { lintWording } = require('./wording_linter');
+const { applyDefaultFont } = require('../svg/default_font');
+const { settleAnimations } = require('../svg/settle_animations');
 
 const MIN_FONT_SIZE = 24;
 const TOLERANCE = 2;            // 邊界容差 (px)
@@ -21,6 +25,8 @@ const MAX_CARDS = 2;            // 同一頁包著文字的方塊超過這個數
  */
 async function collect(page, svgPath) {
     await page.goto(pathToFileURL(svgPath).href, { waitUntil: 'load' });
+    await applyDefaultFont(page);
+    await settleAnimations(page); // 淡入動畫第 0 秒的透明、位移不算
     return page.evaluate(() => {
         const svg = document.documentElement;
         const vb = svg.viewBox && svg.viewBox.baseVal;
@@ -42,6 +48,19 @@ async function collect(page, svgPath) {
             if (a === 0) return null;
             return '#' + [r, g, b].map(n => Math.round(n).toString(16).padStart(2, '0')).join('').toUpperCase();
         };
+        // 文字內容：有 x / y，或 dy 超過半個字高的 tspan 視為換行（與編譯器相同），
+        // 上下標這類小幅 dy 和其餘 tspan 接在同一行
+        const lineText = el => Array.from(el.childNodes).map(n => {
+            if (n.nodeType === 3) return n.textContent;
+            if (n.nodeType !== 1) return '';
+            // 有 x／y 的 tspan 一律當新的一行（多欄排列也分開檢查）；只用 dy 時跟轉換引擎一樣，
+            // 位移超過整行字級一半才算換行，上下標留在同一行
+            const dy = Math.abs(parseFloat(n.getAttribute('dy')) || 0);
+            const size = el => parseFloat(getComputedStyle(el).fontSize) || 16;
+            const half = Math.max(size(n), size(n.closest('text') || n)) * 0.5;
+            const newLine = n.hasAttribute('x') || n.hasAttribute('y') || dy > half;
+            return (newLine ? '\n' : '') + lineText(n);
+        }).join('');
         const transformScale = el => {
             let s = 1;
             for (let n = el; n && n !== svg; n = n.parentElement) {
@@ -67,8 +86,9 @@ async function collect(page, svgPath) {
                 if (!content) return;
                 const color = hex(cs.fill);
                 if (color) colors.push(color);
+                const lines = lineText(el).split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
                 texts.push({
-                    order, content, box: box(el),
+                    order, content, text: lines.join('\n'), box: box(el),
                     fontSize: Math.round(parseFloat(cs.fontSize) * transformScale(el) * 10) / 10
                 });
                 return;
@@ -172,11 +192,13 @@ async function lintSlides(page, slideSvgs, wireframe0 = null) {
             fontSizes: new Set(ref.texts.map(t => t.fontSize))
         };
     }
-    const results = [];
+    const results = [], collected = [];
     for (const svgPath of slideSvgs) {
         const data = await collect(page, svgPath);
+        collected.push(data);
         results.push({ file: path.basename(svgPath), ...lintSlide(data, spec) });
     }
+    lintWording(collected).forEach((warnings, i) => results[i].warnings.push(...warnings));
     return results;
 }
 

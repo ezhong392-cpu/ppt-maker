@@ -18,15 +18,17 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
    - 動畫與轉場是完稿確認後的選用步驟（Step 2.5）：在停頓點 2 先問使用者要不要，同意才讀 `docs/MOTION_GUIDE.md` 規劃。
 2. **`docs/DESIGN_GUIDE.md`（視覺法典）**：
    - 分兩層：**技術規範**（必守：線框稿標準、`wireframe_0.svg` 規格、最小字級、不超框不重疊、轉換陷阱）與**預設風格**（留白、行距、配色、裝飾，使用者或範本沒指定時才用）。
-3. **`docs/PAGE_PATTERNS.md`（參考版面，選用）**：
+3. **`docs/ANTI_AI_FLAVOR.md`（去 AI 味）**：
+   - 沒人指定時 AI 會自動填上的預設值，以及每一項的替代做法：標題寫結論、不編數字、避開流行語與對岸用語、不要每頁同一種版型、結尾放結論與下一步。Step 1 寫大綱前與 Step 2 畫完稿前都要讀。
+4. **`docs/PAGE_PATTERNS.md`（參考版面，選用）**：
    - 封面、概覽、介紹、重點、對比、流程、結尾 7 種常見頁面的參考版面，每種都有 `layouts/` 骨架可直接複製。沒有方向時參考，不是每頁都要套用。
-4. **`docs/SVG_SAFE_SUBSET.md`（語法沙盒）**：
-   - 定義編譯器標籤白名單、絕對禁令（嚴禁 filter/mask）與已知轉換限制。
-5. **`docs/ICON_GUIDE.md`（圖示指南）**：
+5. **`docs/SVG_SAFE_SUBSET.md`（語法沙盒）**：
+   - 定義編譯器標籤白名單、絕對禁令（嚴禁 mask、模糊濾鏡）與已知轉換限制。
+6. **`docs/ICON_GUIDE.md`（圖示指南）**：
    - 頁面需要圖示時使用。圖示一律直接畫在 slide SVG 內，不另存檔案。
-6. **`docs/TEMPLATE_DNA.md`（範本 DNA，選用）**：
+7. **`docs/TEMPLATE_DNA.md`（範本 DNA，選用）**：
    - 使用者提供 PPTX 範本時使用，由範本自動產生 `wireframe_0.svg` 的色票與字型。
-7. **[PPTX 高階功能指南](docs/PPTX_ADVANCED_FEATURES.md)（選用）**：
+8. **[PPTX 高階功能指南](docs/PPTX_ADVANCED_FEATURES.md)（選用）**：
    - 需求涉及講稿、原生表格、可編輯數據圖表、母片、動畫、跳頁、媒體或無障礙時查閱。先核對 `--compile` 的支援狀態，並在確認大綱時說明使用者能在 PowerPoint 裡編輯或操作什麼。
    - 使用者需要講稿時，將每頁講稿存為 UTF-8 的 `notes/slide_n.txt`，檔名與 `slides/slide_n.svg` 配對。`--compile` 會寫入該頁的原生備忘稿。詳見[講者備忘稿用法與範例](docs/PPTX_ADVANCED_FEATURES.md#講者備忘稿)。
    - 製作流程圖時，替可編輯節點加上 SVG `id`，在 `<line>` 標明 `data-pptx-from="物件ID:方位"` 和 `data-pptx-to="物件ID:方位"`。`--compile` 會建立移動圖形時能跟隨的原生直線。詳見[物件識別與原生連接線](docs/PPTX_ADVANCED_FEATURES.md#物件識別與原生連接線)。
@@ -60,12 +62,16 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
 └── outputs/
     ├── previews/           ← [Step 1、2] 設計稿預覽圖
     ├── presentation.pptx   ← [Step 3] 100% 原生可編輯 PPTX
-    └── audits/slide_1.png  ← [Step 3] PPTX 成品截圖，與 previews/ 對照找轉換走樣
+    └── audits/slide_1.png  ← [Step 3] PPTX 成品截圖（PowerPoint，沒有時用 LibreOffice），與 previews/ 對照找轉換走樣
 ```
 
 - **範本分析指令**（選用，使用者有提供範本時）：
   ```bash
   node engine.js --analyze-template "<專案絕對路徑>"
+  ```
+- **照片清單指令**（選用，`user_images/` 有照片時）：列出檔名、像素寬高與長寬比，`<image>` 的框照比例畫，用法見 `docs/SVG_SAFE_SUBSET.md`：
+  ```bash
+  node engine.js --list-user-images "<專案絕對路徑>"
   ```
 - **新增投影片指令**（選用，某頁版面剛好符合某種參考版面時，從 `layouts/` 複製骨架；代號見 `docs/PAGE_PATTERNS.md`）：
   ```bash
@@ -75,7 +81,7 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
   ```bash
   node engine.js --preview "<專案絕對路徑>"
   ```
-  出現 ❌ 錯誤（文字超框、重疊、字級過小）必須修正後重新預覽；⚠️ 警告代表顏色或字級不在 `wireframe_0.svg` 規格內。
+  出現 ❌ 錯誤（文字超框、重疊、字級過小）必須修正後重新預覽；⚠️ 警告代表顏色或字級不在 `wireframe_0.svg` 規格內、方塊太多，或文字有 AI 味（流行語、對岸用語、半形標點、emoji、只有致謝的結尾頁，見 `docs/ANTI_AI_FLAVOR.md`）。
 - **編譯指令**：
   ```bash
   node engine.js --compile "<專案絕對路徑>"
@@ -86,6 +92,7 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
 ## 🚫 核心禁令
 
 1. **禁止使用 AI 圖像生成工具**：所有圖示與幾何一律手寫向量 SVG，不使用任何點陣圖生成功能。
-2. **禁止使用未支援的 SVG 語法**：嚴禁 `<filter>`、`<mask>`、`<clipPath>`、`<pattern>`、`<foreignObject>`，確保 100% 原生可編輯轉換。
+2. **禁止使用未支援的 SVG 語法**：嚴禁 `<mask>`、`<pattern>`、`<foreignObject>` 與模糊、光暈等濾鏡，確保 100% 原生可編輯轉換。`<clipPath>` 用來把照片裁成圓形頭像、圓角相片，或把實色圖形裁進單一個矩形、圓角矩形、圓；`<filter>` 只能放一個 `<feDropShadow>` 做陰影（CSS 的 `filter: drop-shadow()` 也可以）。按鈕要點了開網址，用 `<a href>` 包起來即可（見 `docs/SVG_SAFE_SUBSET.md`）。
 3. **禁止修改使用者素材**：`user_images/`、`templates/` 內的檔案只讀不寫。
 4. **預設不要方塊病**：不要把每段內容都包進圓角底色卡片。分組靠留白、對齊、序號、分隔線；預設風格下每頁有底色的方塊最多 1~2 個，線框稿的方框也不等於正式稿的卡片。使用者明確要卡片風格時以使用者為準。細節見 `docs/DESIGN_GUIDE.md`「不要方塊病」。
+5. **預設不要 AI 味**：標題寫這頁的結論，不寫主題；沒有來源的數字不要編，標〔待補〕請使用者提供；不要每頁都是「標題 + 三欄圖示卡」；最後一頁放結論與下一步，不要只放「謝謝聆聽」。細節見 `docs/ANTI_AI_FLAVOR.md`。

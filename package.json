@@ -2,11 +2,13 @@
   "name": "ppt-maker",
   "version": "1.0.0",
   "description": "SVG-First Design + OOXML Native Compilation Architecture",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "engine.js",
   "scripts": {
-    "test": "node test_validator.js && node test_compile.js"
+    "test": "node test_validator.js && node test_compile.js && node test_components.js && node test_wording.js"
   },
   "dependencies": {
+    "image-size": "^1.2.1",
     "jszip": "^3.10.1",
     "playwright": "^1.42.1",
     "pptxgenjs": "^4.0.1",

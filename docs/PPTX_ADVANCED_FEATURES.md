@@ -221,6 +221,7 @@ node engine.js --compile "<專案絕對路徑>"
 ```
 
 - 目前支援原生直線，端點可連到同一頁未旋轉的頂層 `<rect>`、`<circle>`、`<ellipse>`。連接線本身使用實色描邊。未加兩個連接屬性的普通 `<line>` 沿用原本的靜態向量轉換。
+- 要箭頭就在連接線加 `marker-end="url(#箭頭ID)"`（雙向再加 `marker-start`），編譯後是 PowerPoint 原生箭頭。`<marker>` 的寫法見 `docs/SVG_SAFE_SUBSET.md`。
 - 若節點有文字標籤，標籤是可獨立編輯的物件。要一起移動就同時選取圖形與文字。
 - 執行 `node engine.js --compile "<專案絕對路徑>"`。在 PowerPoint 開啟選取窗格，選取 `intake` 或 `review` 後拖動，確認兩端仍貼在各自圖形上。編譯器遇到找不到物件、重複的端點 ID 或線端未對齊時，會指出要修正的連接線。
 
@@ -278,7 +279,7 @@ node engine.js --compile "<專案絕對路徑>"
 | 功能 | OOXML 入口 | 接入順序 | PowerPoint 驗收 |
 | --- | --- | --- | --- |
 | 語意化物件名稱與穩定識別 | `p:cNvPr` 的 `name` 與頁內 `id` | 已接入 | 選取窗格辨識節點。調整 SVG 元素順序再編譯，連接線仍指向對應物件 |
-| 自動跟隨的連接線 | `p:cxnSp`、`a:stCxn`、`a:endCxn`、`a:cxnLst` | 已接入直線 | 拖動兩端節點，線端保持連接。肘形、曲線及箭頭可再擴充 |
+| 自動跟隨的連接線 | `p:cxnSp`、`a:stCxn`、`a:endCxn`、`a:cxnLst`、`a:headEnd`／`a:tailEnd` | 已接入直線與箭頭 | 拖動兩端節點，線端保持連接，箭頭可在「格式化圖案」改樣式。肘形與曲線可再擴充 |
 | 原生表格與表格樣式 | `p:graphicFrame`、`a:tbl`、Table Styles part | 已接入基本表格 | 編輯儲存格或插入列，儲存後重開核對。合併儲存格及主題樣式可再擴充 |
 | 可更新資料的標準圖表 | `c:chartSpace`、系列與資料快取、`c:externalData` 與內嵌工作簿 | 已接入柱狀圖、折線圖 | 在「編輯資料」改一筆值，重開後核對圖表與工作簿。其他圖型及次座標軸可再擴充 |
 | ChartEx 新式圖表 | Office ChartEx part、`cx:chart` | 第二批 | 分別驗證瀑布圖、直方圖、箱形圖、樹狀圖、旭日圖的資料編輯及低版本呈現 |

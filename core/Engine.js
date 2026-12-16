@@ -12,6 +12,8 @@ const { postProcessPptx } = require('../utils/svg/svg_to_ooxml');
 const { readSlideMaster } = require('../utils/pptx/slide_master');
 const { readShowConfig, verifyShowObjects } = require('../utils/pptx/slide_show');
 const SvgAiPreprocessor = require('../utils/svg/svg_ai_preprocessor');
+const { applyDefaultFont } = require('../utils/svg/default_font');
+const { settleAnimations } = require('../utils/svg/settle_animations');
 const PptxHealthChecker = require('../utils/pptx/pptx_health_checker');
 const PptxAutoPatcher = require('../utils/pptx/pptx_auto_patcher');
 const { lintSlides } = require('../utils/lint/design_linter');
@@ -65,17 +67,7 @@ class Engine {
             await this._checkAndPatch(compiledPptx);
 
             // 自動產出真實渲染截圖供品質比對（options.screenshot === false 時略過，供測試使用）
-            if (options.screenshot !== false) {
-                if (process.platform !== 'win32') {
-                    console.warn(`⚠️ 審查截圖需要 Windows + PowerPoint，已略過；可用 --preview 檢視設計稿`);
-                } else {
-                    try {
-                        await this.screenshotPptx(compiledPptx, auditsDir);
-                    } catch (shotErr) {
-                        console.warn(`⚠️ 審查截圖產出略過（需要安裝 PowerPoint）: ${shotErr.message}；可用 --preview 檢視設計稿`);
-                    }
-                }
-            }
+            if (options.screenshot !== false) await this._auditScreenshots(compiledPptx, auditsDir);
 
             return compiledPptx;
         }
@@ -137,6 +129,22 @@ class Engine {
             const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
             for (const svgPath of [...wireframes, ...slides]) {
                 await page.goto(pathToFileURL(svgPath).href, { waitUntil: 'load' });
+                await applyDefaultFont(page);
+                await settleAnimations(page);
+                // 畫布不是 1920x1080（例如 1280x720）時放大到整個截圖，與編譯後撐滿投影片一致
+                await page.evaluate(() => {
+                    const root = document.documentElement;
+                    if (!root || root.localName !== 'svg') return;
+                    if (!root.getAttribute('viewBox')) {
+                        // 只有寫成數字（px）的寬高能當座標範圍；100%、mm 這類就維持原樣
+                        const px = name => /^\s*(\d+\.?\d*|\.\d+)(px)?\s*$/.test(root.getAttribute(name) || '') ? parseFloat(root.getAttribute(name)) : NaN;
+                        const w = px('width'), h = px('height');
+                        if (!(w > 0 && h > 0)) return;
+                        root.setAttribute('viewBox', `0 0 ${w} ${h}`);
+                    }
+                    root.setAttribute('width', '100%');
+                    root.setAttribute('height', '100%');
+                });
                 const pngPath = path.join(previewsDir, `${path.basename(svgPath, '.svg')}.png`);
                 await page.screenshot({ path: pngPath });
                 outputs.push(pngPath);
@@ -242,7 +250,7 @@ class Engine {
         const layout = { x_px: 0, y_px: 0, w_px: 1920, h_px: 1080 };
         const slideLayout = { W_IN: 13.33, H_IN: 7.5, W_PX: 1920, H_PX: 1080 };
         const projectPath = path.dirname(path.dirname(slideSvgs[0]));
-        const show = readShowConfig(projectPath, slideSvgs);
+        let show = readShowConfig(projectPath, slideSvgs);
         const master = await readSlideMaster(projectPath, slideSvgs, slideLayout);
         if (master) {
             for (const { token } of master.layouts.values()) {
@@ -264,6 +272,14 @@ class Engine {
                 slide.background = { color: 'FFFFFF' };
 
                 console.log(`  📄 正在解構第 ${i + 1} 頁 SVG 幾何圖元與文字節點...`);
+                // show.json 指名的物件就算在 SVG 裡設成隱藏也要轉換：進場動畫的對象照常顯示（放映時會先藏起來），
+                // 其他（連結、觸發、離場與強調動畫）轉成完全透明
+                const anims = show?.motion?.get(stem)?.animations || [];
+                const isEntrance = anim => anim.effect === 'preset' ? /^entr\./.test(anim.preset || '')
+                    : ['appear', 'fadeIn', 'flyIn', 'inkReplay'].includes(anim.effect);
+                const revealIds = anims.filter(isEntrance).map(anim => anim.target);
+                const ghostIds = [...(show?.links.get(stem)?.keys() || []), ...anims.flatMap(anim => [anim.target, anim.trigger])]
+                    .filter(id => id && !revealIds.includes(id));
                 const res = await SvgPptxEngine.convertSvgToSlide(
                     slide,
                     pres,
@@ -272,7 +288,8 @@ class Engine {
                     slideLayout,
                     null,
                     `SLIDE_${i + 1}`,
-                    pathCount
+                    pathCount,
+                    { revealIds, ghostIds }
                 );
                 if (!customLayout && (res.placeholders?.size || res.masterPreview)) {
                     throw new Error(`${svgPath}: 請先在 master.json 的 slides 指定版面，才能使用母片標記。`);
@@ -288,6 +305,18 @@ class Engine {
                     master.pages.set(i + 1, { layout: customLayout, content: res.placeholders });
                 }
 
+                // SVG 裡 <a href> 的網址連結併進放映設定；show.json 對同一個物件寫了連結時以 show.json 為準
+                if (res.anchorLinks?.length) {
+                    show = show || {
+                        file: 'SVG 的 <a> 連結', stems: slideSvgs.map(file => path.parse(file).name),
+                        hidden: new Set(), sections: [], shows: new Map(), links: new Map(), motion: new Map()
+                    };
+                    const links = show.links.get(stem) || new Map();
+                    for (const { id, url } of res.anchorLinks) {
+                        if (!links.has(id)) links.set(id, { url });
+                    }
+                    show.links.set(stem, links);
+                }
                 verifyShowObjects(show, stem, res.objectNames, res.objectKinds);
                 Object.assign(replacements, res.replacements);
                 if (res.objectNames?.size || res.connections?.length || res.specialObjects?.length) {
@@ -306,10 +335,9 @@ class Engine {
         }
         
         // 執行 OOXML DrawingML 幾何替換注入 (custGeom / gradFill)
-        if (Object.keys(replacements).length > 0 || slideObjects.size > 0 || master || show) {
-            console.log(`💉 正在執行 OpenXML DrawingML 向量幾何注入...`);
-            await postProcessPptx(outPptx, replacements, slideObjects, master, show);
-        }
+        // 每次都要後處理：除了幾何注入，還要修正 pptxgenjs 輸出的段落屬性順序
+        console.log(`💉 正在執行 OpenXML DrawingML 向量幾何注入...`);
+        await postProcessPptx(outPptx, replacements, slideObjects, master, show);
 
         console.log(`🎉 [OOXML Engine] 原生可編輯 PPTX 編譯完成: ${outPptx}`);
         return outPptx;
@@ -341,6 +369,97 @@ class Engine {
             throw new Error('[Health] 自動修補後仍未通過健康檢查，請閱讀 outputs/audits/health_report.md');
         }
         console.log(`✅ [Health] 自動修補完成，XML 結構檢查通過`);
+    }
+
+    /**
+     * 產出審查截圖 outputs/audits/slide_n.png：Windows 優先用 PowerPoint，
+     * 沒有 PowerPoint 或不是 Windows 時改用 LibreOffice；兩者都沒有就略過並提示
+     */
+    async _auditScreenshots(pptxPath, auditsDir) {
+        if (fs.existsSync(auditsDir)) {
+            // 清掉上一次的截圖，避免頁數變少時留下過期的頁面
+            fs.readdirSync(auditsDir).filter(f => /^slide_\d+\.png$/i.test(f)).forEach(f => fs.rmSync(path.join(auditsDir, f)));
+        }
+        if (process.platform === 'win32') {
+            try {
+                return await this.screenshotPptx(pptxPath, auditsDir);
+            } catch (shotErr) {
+                console.warn(`⚠️ PowerPoint 截圖失敗（${shotErr.message}），改用 LibreOffice`);
+            }
+        }
+        try {
+            const files = await this.screenshotPptxWithLibreOffice(pptxPath, auditsDir);
+            console.warn(`⚠️ 審查截圖由 LibreOffice 產出，渲染與 PowerPoint 不完全相同（例如漸層描邊、漸層文字、空心字可能顯示成實色）；對照時以位置、換行與圖形是否消失為主，細節請在 PowerPoint 確認`);
+            return files;
+        } catch (loErr) {
+            console.warn(`⚠️ 審查截圖已略過：需要 Windows + PowerPoint，或安裝 LibreOffice 與 Poppler（pdftoppm）。${loErr.message}；可用 --preview 檢視設計稿`);
+            return [];
+        }
+    }
+
+    /**
+     * 找 LibreOffice 執行檔：環境變數 SOFFICE_PATH → PATH 上的 soffice / libreoffice → 各平台預設安裝位置
+     */
+    _findSoffice() {
+        const { execFileSync } = require('child_process');
+        const candidates = [
+            process.env.SOFFICE_PATH,
+            'soffice', 'libreoffice',
+            '/Applications/LibreOffice.app/Contents/MacOS/soffice',
+            'C:\\Program Files\\LibreOffice\\program\\soffice.exe',
+            'C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe'
+        ].filter(Boolean);
+        for (const cmd of candidates) {
+            try {
+                execFileSync(cmd, ['--version'], { stdio: 'ignore', timeout: 30000 });
+                return cmd;
+            } catch (e) { /* 試下一個 */ }
+        }
+        return null;
+    }
+
+    /**
+     * 使用 LibreOffice 把 PPTX 轉成 PDF，再用 pdftoppm 逐頁轉成 1920x1080 PNG（Linux / macOS 的備援）
+     * @returns {string[]} 匯出的 PNG 路徑
+     */
+    async screenshotPptxWithLibreOffice(pptxPath, auditsDir) {
+        const os = require('os');
+        const { execFileSync } = require('child_process');
+        const { pathToFileURL } = require('url');
+        const soffice = this._findSoffice();
+        if (!soffice) throw new Error('找不到 LibreOffice（soffice），可用環境變數 SOFFICE_PATH 指定');
+
+        fs.mkdirSync(auditsDir, { recursive: true });
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-audit-'));
+        try {
+            // 獨立的使用者設定檔：使用者開著 LibreOffice 時，headless 轉檔才不會靜悄悄地失敗
+            const profile = pathToFileURL(path.join(tmp, 'profile')).href;
+            execFileSync(soffice, [`-env:UserInstallation=${profile}`, '--headless', '--convert-to', 'pdf', '--outdir', tmp, path.resolve(pptxPath)],
+                { stdio: 'ignore', timeout: 180000 });
+            const pdf = path.join(tmp, `${path.basename(pptxPath, path.extname(pptxPath))}.pdf`);
+            if (!fs.existsSync(pdf)) throw new Error('LibreOffice 沒有產出 PDF');
+            try {
+                execFileSync('pdftoppm', ['-png', '-scale-to-x', '1920', '-scale-to-y', '1080', pdf, path.join(tmp, 'page')],
+                    { stdio: 'ignore', timeout: 180000 });
+            } catch (e) {
+                throw new Error(`pdftoppm 執行失敗（需要安裝 Poppler）：${e.message}`);
+            }
+            // pdftoppm 輸出 page-1.png 或 page-01.png（依頁數補零），改名成 slide_n.png
+            const files = fs.readdirSync(tmp)
+                .map(f => ({ f, m: f.match(/^page-(\d+)\.png$/) }))
+                .filter(x => x.m)
+                .sort((a, b) => a.m[1] - b.m[1])
+                .map(({ f, m }) => {
+                    const dest = path.join(auditsDir, `slide_${parseInt(m[1], 10)}.png`);
+                    fs.copyFileSync(path.join(tmp, f), dest);
+                    return dest;
+                });
+            if (files.length === 0) throw new Error('pdftoppm 沒有產出任何頁面');
+            console.log(`📸 已產出截圖至: ${path.resolve(auditsDir)}`);
+            return files;
+        } finally {
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
     }
 
     /**

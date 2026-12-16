@@ -30,8 +30,9 @@ Sankey, combo, sunburst, radar and hex heatmap charts, all as editable native ob
 - **Natively editable**: the output is PowerPoint shapes, text boxes and pictures, not pasted screenshots.
 - **You approve before it builds**: the AI stops twice and waits for you: once for the outline and style, once for the finished slides. It won't move on until you say so.
 - **Automatic design checks**: previews flag text that overflows or overlaps, text that is too small, and colors outside the palette. The AI fixes these before showing you anything.
+- **Less "made by AI" look**: the AI follows [docs/ANTI_AI_FLAVOR.md](docs/ANTI_AI_FLAVOR.md) for titles, copy, layouts and colors, avoiding tell-tale defaults such as three icon cards on every slide, purple-blue gradients and a "Thank you" closing slide. Previews also flag buzzwords, mainland-China terms in Traditional Chinese, half-width punctuation and thank-you-only closing slides.
 - **Uses your company template**: drop in a PPTX template and the AI picks up its colors and fonts.
-- **Rendered comparison**: on Windows with PowerPoint installed, each compiled slide is rendered by PowerPoint itself and compared with the design, so problems that only appear after conversion get caught.
+- **Rendered comparison**: each compiled slide is rendered and compared with the design, so problems that only appear after conversion get caught. Windows with PowerPoint uses PowerPoint; other platforms use LibreOffice and Poppler when installed.
 
 ## Installation
 
@@ -76,7 +77,7 @@ your-project/
 └── outputs/
     ├── previews/          ← design previews
     ├── presentation.pptx  ← the finished deck
-    └── audits/            ← slides as rendered by PowerPoint (Windows + PowerPoint)
+    └── audits/            ← slides as rendered by PowerPoint or LibreOffice
 ```
 
 ## Commands
@@ -95,9 +96,9 @@ The AI normally runs these for you, but you can run them yourself:
 ## Limitations
 
 - **No AI-generated images**: icons and decoration are drawn by the AI directly in SVG. Photos have to come from you.
-- **Some SVG effects are not supported**: filters, masks and clip paths can't become editable PowerPoint objects, so they aren't used. See [docs/SVG_SAFE_SUBSET.md](docs/SVG_SAFE_SUBSET.md) for the full list.
+- **Some SVG effects are not supported**: masks, patterns and non-shadow filters (such as blur) can't become editable PowerPoint objects; shadows are limited to `<feDropShadow>` / CSS `drop-shadow()`, and `<clipPath>` is limited to images and single-convex shapes with solid or linear-gradient fills. See [docs/SVG_SAFE_SUBSET.md](docs/SVG_SAFE_SUBSET.md) for the full list.
 - **Fonts are not embedded**: the PPTX only stores font names. On a computer without the same fonts installed, PowerPoint substitutes others.
-- **Rendered comparison is Windows + PowerPoint only**: on other platforms, open the PPTX and check it yourself.
+- **Rendered comparison needs PowerPoint or LibreOffice**: LibreOffice renders differently from PowerPoint, so gradient strokes, gradient text and outlined text may show as solid; check the final file in PowerPoint. With neither installed, open the PPTX and check it yourself.
 
 ## Documentation
 
@@ -109,9 +110,10 @@ The skill's instructions and docs are written in Traditional Chinese. AI agents 
 
 ## License
 
-[AGPL-3.0](LICENSE). In plain terms:
+[PolyForm Shield 1.0.0](LICENSE). In plain terms:
 
-- ✅ Anyone can use it for free, including to make presentations at work.
-- ✅ You can modify it, but if you share a modified version or use it to provide a service, you must release its source code under the same license.
-- ❌ You can't build it into a closed-source commercial product or paid service without releasing the source.
+- ✅ Free to use for personal work, learning, modification, and making presentations internally at your company.
+- ✅ You may share or modify it, as long as you keep this license and the required notice.
+- ❌ You cannot use it to provide a competing product or external service (whether modified or unmodified, free or paid — such as hosting an online slide generator or bundling it into a slide product).
 - Presentations you make with it are yours and are not covered by this license.
+- For commercial integration or hosted service licensing, please contact the author.

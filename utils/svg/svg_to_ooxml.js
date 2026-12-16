@@ -1,306 +1,15 @@
 /**
  * SVG to OOXML (OpenXML) Native Vector Conversion Engine
- * 職責：解析 SVG 向量路徑，並以後處理方式將其注入 PPTX 投影片 XML 中，實現 100% 精準無失真的原生 PowerPoint 幾何形狀與群組。
+ * 職責：編譯後處理 PPTX。把瀏覽器端算好的自訂幾何、漸層、線條樣式注入投影片 XML，修正段落屬性順序，
+ * 並重組群組、物件名稱、連接線、母片與放映設定。路徑解析在 svg_to_pptx_engine.js 的瀏覽器端完成。
  */
 
 const fs = require('fs');
 const path = require('path');
 const JSZip = require('jszip');
-const { arcToCubicCurves } = require('./svg_path_utils');
 const { applySlideMaster } = require('../pptx/slide_master');
 const { applySlideShow, ensureMediaTimings } = require('../pptx/slide_show');
 const { applySpecialObjects } = require('../pptx/special_objects');
-
-/**
- * 將 SVG path `d` 屬性字串 Token 化並解析為絕對座標指令陣列
- */
-function parseSvgPath(dStr) {
-    if (!dStr) return [];
-    
-    const tokenReg = /([a-df-z])|(-?\d*\.?\d+(?:[eE][+-]?\d+)?)/gi;
-    const tokens = [];
-    let match;
-    while ((match = tokenReg.exec(dStr)) !== null) {
-        if (match[1]) {
-            tokens.push({ type: 'cmd', value: match[1] });
-        } else if (match[2]) {
-            tokens.push({ type: 'num', value: parseFloat(match[2]) });
-        }
-    }
-
-    const commands = [];
-    let i = 0;
-    let currCmd = '';
-    
-    let cx = 0, cy = 0;
-    let startX = 0, startY = 0; 
-    let lastControlX = 0, lastControlY = 0; 
-
-    while (i < tokens.length) {
-        let tok = tokens[i];
-        if (tok.type === 'cmd') {
-            currCmd = tok.value;
-            i++;
-        } else {
-            if (currCmd === 'M') currCmd = 'L';
-            if (currCmd === 'm') currCmd = 'l';
-        }
-
-        const upperCmd = currCmd.toUpperCase();
-        
-        if (upperCmd === 'Z') {
-            commands.push({ code: 'Z' });
-            cx = startX;
-            cy = startY;
-            lastControlX = cx;
-            lastControlY = cy;
-            continue;
-        }
-
-        if (upperCmd === 'M' || upperCmd === 'L') {
-            if (i + 1 >= tokens.length) break;
-            let x = tokens[i++].value;
-            let y = tokens[i++].value;
-            
-            if (currCmd === 'm' || currCmd === 'l') {
-                x += cx;
-                y += cy;
-            }
-            
-            if (upperCmd === 'M') {
-                startX = x;
-                startY = y;
-            }
-
-            commands.push({ code: upperCmd, x, y });
-            cx = x;
-            cy = y;
-            lastControlX = cx;
-            lastControlY = cy;
-        } 
-        else if (upperCmd === 'T') {
-            if (i + 1 >= tokens.length) break;
-            let x = tokens[i++].value;
-            let y = tokens[i++].value;
-            
-            if (currCmd === 't') {
-                x += cx;
-                y += cy;
-            }
-            
-            // Calculate reflected control point
-            let x1 = cx;
-            let y1 = cy;
-            if (commands.length > 0) {
-                const prev = commands[commands.length - 1];
-                if (prev.code === 'Q') {
-                    x1 = cx * 2 - lastControlX;
-                    y1 = cy * 2 - lastControlY;
-                }
-            }
-            
-            commands.push({ code: 'Q', x1, y1, x, y });
-            lastControlX = x1;
-            lastControlY = y1;
-            cx = x;
-            cy = y;
-        }
-        else if (upperCmd === 'H') {
-            if (i >= tokens.length) break;
-            let x = tokens[i++].value;
-            if (currCmd === 'h') x += cx;
-            
-            commands.push({ code: 'L', x, y: cy });
-            cx = x;
-            lastControlX = cx;
-            lastControlY = cy;
-        } 
-        else if (upperCmd === 'V') {
-            if (i >= tokens.length) break;
-            let y = tokens[i++].value;
-            if (currCmd === 'v') y += cy;
-            
-            commands.push({ code: 'L', x: cx, y });
-            cy = y;
-            lastControlX = cx;
-            lastControlY = cy;
-        } 
-        else if (upperCmd === 'C') {
-            if (i + 5 >= tokens.length) break;
-            let x1 = tokens[i++].value;
-            let y1 = tokens[i++].value;
-            let x2 = tokens[i++].value;
-            let y2 = tokens[i++].value;
-            let x  = tokens[i++].value;
-            let y  = tokens[i++].value;
-            
-            if (currCmd === 'c') {
-                x1 += cx; y1 += cy;
-                x2 += cx; y2 += cy;
-                x  += cx; y  += cy;
-            }
-            
-            commands.push({ code: 'C', x1, y1, x2, y2, x, y });
-            lastControlX = x2;
-            lastControlY = y2;
-            cx = x;
-            cy = y;
-        } 
-        else if (upperCmd === 'S') {
-            if (i + 3 >= tokens.length) break;
-            let x2 = tokens[i++].value;
-            let y2 = tokens[i++].value;
-            let x  = tokens[i++].value;
-            let y  = tokens[i++].value;
-            
-            if (currCmd === 's') {
-                x2 += cx; y2 += cy;
-                x  += cx; y  += cy;
-            }
-
-            let x1 = cx;
-            let y1 = cy;
-            if (commands.length > 0) {
-                const prev = commands[commands.length - 1];
-                if (prev.code === 'C') {
-                    x1 = cx * 2 - lastControlX;
-                    y1 = cy * 2 - lastControlY;
-                }
-            }
-            
-            commands.push({ code: 'C', x1, y1, x2, y2, x, y });
-            lastControlX = x2;
-            lastControlY = y2;
-            cx = x;
-            cy = y;
-        } 
-        else if (upperCmd === 'Q') {
-            if (i + 3 >= tokens.length) break;
-            let x1 = tokens[i++].value;
-            let y1 = tokens[i++].value;
-            let x  = tokens[i++].value;
-            let y  = tokens[i++].value;
-            
-            if (currCmd === 'q') {
-                x1 += cx; y1 += cy;
-                x  += cx; y  += cy;
-            }
-            
-            commands.push({ code: 'Q', x1, y1, x, y });
-            lastControlX = x1;
-            lastControlY = y1;
-            cx = x;
-            cy = y;
-        }
-        else if (upperCmd === 'A') {
-            if (i + 6 >= tokens.length) break;
-            const rx = tokens[i++].value;
-            const ry = tokens[i++].value;
-            const angle = tokens[i++].value;
-            const largeArcFlag = tokens[i++].value;
-            const sweepFlag = tokens[i++].value;
-            let x = tokens[i++].value;
-            let y = tokens[i++].value;
-
-            if (currCmd === 'a') {
-                x += cx;
-                y += cy;
-            }
-
-            const curves = arcToCubicCurves(cx, cy, rx, ry, angle, largeArcFlag, sweepFlag, x, y);
-            curves.forEach(c => {
-                commands.push(c);
-                if (c.code === 'C') {
-                    lastControlX = c.x2;
-                    lastControlY = c.y2;
-                }
-            });
-
-            cx = x;
-            cy = y;
-        }
-        else {
-            i++;
-        }
-    }
-
-    return commands;
-}
-
-/**
- * 將解析後的絕對指令轉換為 OOXML 的 `<a:path>` 內部 XML 字串
- */
-function commandsToOoxmlPath(commands, viewBox) {
-    let xml = '';
-    const toInt = (val) => Math.round(val);
-
-    commands.forEach(cmd => {
-        switch (cmd.code) {
-            case 'M':
-                xml += `<a:moveTo><a:pt x="${toInt(cmd.x)}" y="${toInt(cmd.y)}"/></a:moveTo>`;
-                break;
-            case 'L':
-                xml += `<a:lnTo><a:pt x="${toInt(cmd.x)}" y="${toInt(cmd.y)}"/></a:lnTo>`;
-                break;
-            case 'C':
-                xml += `<a:cubicBezTo>` +
-                       `<a:pt x="${toInt(cmd.x1)}" y="${toInt(cmd.y1)}"/>` +
-                       `<a:pt x="${toInt(cmd.x2)}" y="${toInt(cmd.y2)}"/>` +
-                       `<a:pt x="${toInt(cmd.x)}" y="${toInt(cmd.y)}"/>` +
-                       `</a:cubicBezTo>`;
-                break;
-            case 'Q':
-                xml += `<a:quadBezTo>` +
-                       `<a:pt x="${toInt(cmd.x1)}" y="${toInt(cmd.y1)}"/>` +
-                       `<a:pt x="${toInt(cmd.x)}" y="${toInt(cmd.y)}"/>` +
-                       `</a:quadBezTo>`;
-                break;
-            case 'Z':
-                xml += `<a:close/>`;
-                break;
-        }
-    });
-    
-    return xml;
-}
-
-/**
- * 將單一的 path 的路徑轉為局部自訂幾何（custGeom）XML 格式
- */
-function convertPathToLocalCustGeom(d, localBBox) {
-    if (!d) return '';
-    const cmds = parseSvgPath(d);
-    
-    const originX = localBBox ? localBBox.x : 0;
-    const originY = localBBox ? localBBox.y : 0;
-    const w = localBBox ? Math.max(1, Math.round(localBBox.w)) : 1000;
-    const h = localBBox ? Math.max(1, Math.round(localBBox.h)) : 1000;
-
-    const localCmds = cmds.map(cmd => {
-        const newCmd = { ...cmd };
-        if (newCmd.x !== undefined) newCmd.x -= originX;
-        if (newCmd.y !== undefined) newCmd.y -= originY;
-        if (newCmd.x1 !== undefined) newCmd.x1 -= originX;
-        if (newCmd.y1 !== undefined) newCmd.y1 -= originY;
-        if (newCmd.x2 !== undefined) newCmd.x2 -= originX;
-        if (newCmd.y2 !== undefined) newCmd.y2 -= originY;
-        return newCmd;
-    });
-
-    const ooxmlCmds = commandsToOoxmlPath(localCmds, { w, h });
-    if (!ooxmlCmds) return '';
-
-    return `<a:custGeom>` +
-           `<a:avLst/>` +
-           `<a:gdLst/>` +
-           `<a:ahLst/>` +
-           `<a:cxLst/>` +
-           `<a:rect l="0" t="0" r="${w}" b="${h}"/>` +
-           `<a:pathLst>` +
-           `<a:path w="${w}" h="${h}" fill="norm">${ooxmlCmds}</a:path>` +
-           `</a:pathLst>` +
-           `</a:custGeom>`;
-}
 
 /**
  * 重組 XML 將帶有相同群組標記的 shapes 重構為 <p:grpSp> 群組
@@ -429,24 +138,56 @@ function groupShapesInXml(xmlContent, startGroupId = 10000) {
  */
 /**
  * 在圖形 <p:spPr> 的 <a:ln> 內套用描邊漸層、線頭 (cap) 與轉角 (join)
- * DrawingML 子元素順序：填色 → prstDash → 轉角 → headEnd/tailEnd
+ * DrawingML 子元素順序：填色 → prstDash/custDash → 轉角 → headEnd → tailEnd
  */
-function applyLineStyle(spXml, { strokeGradXml, lineCap, lineJoinXml }) {
-    if (!strokeGradXml && !lineCap && !lineJoinXml) return spXml;
+function applyLineStyle(spXml, { strokeGradXml, lineCap, lineJoinXml, dashXml, lineEndsXml }) {
+    if (!strokeGradXml && !lineCap && !lineJoinXml && !dashXml && !lineEndsXml) return spXml;
     return spXml.replace(/(<p:spPr>(?:(?!<\/p:spPr>)[\s\S])*?)<a:ln\b([^>]*)>([\s\S]*?)<\/a:ln>/, (match, before, attrs, inner) => {
         if (inner.includes('<a:noFill')) return match;
         if (strokeGradXml) {
             inner = inner.replace(/<a:solidFill>[\s\S]*?<\/a:solidFill>/, () => strokeGradXml);
+        }
+        if (dashXml) {
+            // 虛線樣式緊接在線條填色之後（prstDash 與 custDash 二選一）
+            inner = inner.replace(/<a:prstDash\b[^>]*\/>|<a:custDash>[\s\S]*?<\/a:custDash>/g, '');
+            const fillEnd = inner.search(/<\/a:(?:solidFill|gradFill)>/);
+            if (fillEnd >= 0) {
+                const closeTag = inner.slice(fillEnd).match(/^<\/a:(?:solidFill|gradFill)>/)[0];
+                const at = fillEnd + closeTag.length;
+                inner = inner.slice(0, at) + dashXml + inner.slice(at);
+            } else {
+                inner = dashXml + inner;
+            }
         }
         if (lineCap) {
             attrs = /\bcap="/.test(attrs) ? attrs.replace(/\bcap="[^"]*"/, `cap="${lineCap}"`) : `${attrs} cap="${lineCap}"`;
         }
         if (lineJoinXml) {
             inner = inner.replace(/<a:(?:round|bevel)\/>|<a:miter[^>]*\/>/g, '');
-            const endIdx = inner.search(/<a:(?:headEnd|tailEnd)\b/);
+            const endIdx = inner.search(/<a:(?:headEnd|tailEnd|extLst)\b/);
             inner = endIdx >= 0 ? inner.slice(0, endIdx) + lineJoinXml + inner.slice(endIdx) : inner + lineJoinXml;
         }
+        if (lineEndsXml) {
+            // 箭頭在 <a:ln> 的最後（只能接 extLst）
+            inner = inner.replace(/<a:(?:headEnd|tailEnd)\b[^>]*\/>/g, '');
+            const extIdx = inner.search(/<a:extLst\b/);
+            inner = extIdx >= 0 ? inner.slice(0, extIdx) + lineEndsXml + inner.slice(extIdx) : inner + lineEndsXml;
+        }
         return `${before}<a:ln${attrs}>${inner}</a:ln>`;
+    });
+}
+
+/**
+ * pptxgenjs 會在同一段落的每個 run 前面都輸出 <a:pPr>（例如「營收 <tspan>32</tspan>%」），
+ * 但 DrawingML 規定 <a:pPr> 只能出現一次且必須在段落最前面；保留第一個，移除 run 之後的重複項
+ */
+function dedupeParagraphProperties(xml) {
+    return xml.replace(/<a:p>([\s\S]*?)<\/a:p>/g, (match, inner) => {
+        const first = inner.search(/<a:(?:r|br|fld)\b/);
+        if (first < 0) return match;
+        const rest = inner.slice(first);
+        const cleaned = rest.replace(/<a:pPr\b[^>]*\/>|<a:pPr\b[^>]*>[\s\S]*?<\/a:pPr>/g, '');
+        return cleaned === rest ? match : `<a:p>${inner.slice(0, first)}${cleaned}</a:p>`;
     });
 }
 
@@ -506,6 +247,23 @@ function applyObjectNamesAndConnections(xml, { objectNames, connections, special
     );
 }
 
+/**
+ * 把效果（陰影）放進形狀或圖片的 <p:spPr>：依 schema 順序排在 <a:ln> 之後，或 <a:scene3d>/<a:sp3d>/<a:extLst> 之前
+ */
+function applyEffect(xml, effectXml) {
+    return xml.replace(/<p:spPr([^>]*)>([\s\S]*?)<\/p:spPr>/, (match, attrs, inner) => {
+        let body = inner.replace(/<a:effectLst\/>|<a:effectLst>[\s\S]*?<\/a:effectLst>/g, '');
+        const ln = /<a:ln\b[^>]*\/>|<a:ln\b[^>]*>[\s\S]*?<\/a:ln>/.exec(body);
+        if (ln) {
+            body = body.slice(0, ln.index + ln[0].length) + effectXml + body.slice(ln.index + ln[0].length);
+        } else {
+            const afterIdx = body.search(/<a:(?:scene3d|sp3d|extLst)\b/);
+            body = afterIdx >= 0 ? body.slice(0, afterIdx) + effectXml + body.slice(afterIdx) : body + effectXml;
+        }
+        return `<p:spPr${attrs}>${body}</p:spPr>`;
+    });
+}
+
 async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(), master = null, show = null) {
     if (!fs.existsSync(pptxPath)) {
         throw new Error(`PPTX file not found: ${pptxPath}`);
@@ -522,11 +280,31 @@ async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(),
     for (const slideFile of slideFiles) {
         let xmlContent = await zip.file(slideFile).async('string');
         let slideModified = false;
+
+        const dedupedXml = dedupeParagraphProperties(xmlContent);
+        if (dedupedXml !== xmlContent) {
+            xmlContent = dedupedXml;
+            slideModified = true;
+        }
         
         // 1. 替換自訂幾何與文字漸層
         for (const [placeholderName, replacementData] of Object.entries(replacements)) {
             if (xmlContent.includes(placeholderName)) {
                 const escapedName = placeholderName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+
+                // 圖片：裁切外形換掉 <p:pic> 的矩形，陰影加進 spPr
+                if (replacementData && typeof replacementData === 'object' && (replacementData.picGeomXml || replacementData.picEffectOnly)) {
+                    const picRegex = new RegExp(`<p:pic>(?:(?!</?p:pic>)[\\s\\S])*?name="${escapedName}"(?:(?!</?p:pic>)[\\s\\S])*?</p:pic>`, 'g');
+                    xmlContent = xmlContent.replace(picRegex, picXml => {
+                        let updated = replacementData.picGeomXml
+                            ? picXml.replace(/<a:prstGeom[\s\S]*?<\/a:prstGeom>|<a:prstGeom[^>]*?\/>/, replacementData.picGeomXml)
+                            : picXml;
+                        if (replacementData.effectXml) updated = applyEffect(updated, replacementData.effectXml);
+                        if (updated !== picXml) { slideModified = true; replacedCount++; }
+                        return updated;
+                    });
+                    continue;
+                }
                 const spRegex = new RegExp(`(<p:sp>(?:(?!</?p:sp>)[\\s\\S])*?name="${escapedName}"(?:(?!</?p:sp>)[\\s\\S])*?</p:sp>)`, 'g');
                 
                 const custGeomXml = typeof replacementData === 'object' && replacementData ? replacementData.custGeomXml : replacementData;
@@ -562,6 +340,7 @@ async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(),
                               // 3. 描邊：漸層、線頭與轉角（pptxgenjs 無法直接輸出）
                               if (typeof replacementData === 'object' && replacementData) {
                                   updatedSpXml = applyLineStyle(updatedSpXml, replacementData);
+                                  if (replacementData.effectXml) updatedSpXml = applyEffect(updatedSpXml, replacementData.effectXml);
                               }
                           }
                       }
@@ -643,8 +422,8 @@ async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(),
 }
 
 module.exports = {
-    parseSvgPath,
-    commandsToOoxmlPath,
-    convertPathToLocalCustGeom,
+    applyEffect,
+    applyLineStyle,
+    dedupeParagraphProperties,
     postProcessPptx
 };

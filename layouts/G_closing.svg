@@ -1,14 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
-  <!-- [G] 結尾 / Q&A 骨架：留白最多的一頁 -->
-  <defs>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#2563EB" stop-opacity="0.12"/><stop offset="1" stop-color="#2563EB" stop-opacity="0"/></radialGradient>
-  </defs>
+  <!-- [G] 結尾骨架：一句帶走的結論 + 下一步 + 聯絡方式。不要只放「謝謝聆聽」或「Q&A」，見 docs/ANTI_AI_FLAVOR.md -->
   <rect width="1920" height="1080" fill="#FFFFFF"/>
-  <circle cx="960" cy="500" r="520" fill="url(#glow)"/>
-  <!-- 結語（封面主標 140px）：6 字內 -->
-  <text x="960" y="540" font-size="140" font-weight="bold" fill="#0F172A" text-anchor="middle">謝謝聆聽</text>
-  <!-- 副標：20 字內 -->
-  <text x="960" y="640" font-size="36" fill="#475569" text-anchor="middle">歡迎提問與交流</text>
-  <!-- 聯絡資訊（註解 24px） -->
-  <text x="960" y="920" font-size="24" fill="#475569" text-anchor="middle">email@example.com</text>
+  <!-- 標籤（註解 24px、強調色）：6 字內 -->
+  <text x="160" y="240" font-size="24" font-weight="bold" fill="#2563EB">一句話結論</text>
+  <!-- 結論（頁面標題 72px）：觀眾離開時要記住的那句話，每行 20 字內、最多 2 行，第二行 y=448 -->
+  <text x="160" y="340" font-size="72" font-weight="bold" fill="#0F172A">觀眾離開時要記住的那一句話</text>
+  <!-- 分隔線 -->
+  <line x1="160" y1="520" x2="1760" y2="520" stroke="#E2E8F0" stroke-width="2"/>
+  <!-- 下一步（小標 48px）＋ 1~3 項行動（內文 36px）：每項寫「誰、做什麼、何時」，30 字內；項目之間 y 加 64 -->
+  <text x="160" y="620" font-size="48" font-weight="bold" fill="#0F172A">下一步</text>
+  <text x="160" y="710" font-size="36" font-weight="bold" fill="#2563EB">01</text>
+  <text x="240" y="710" font-size="36" fill="#475569">請觀眾做的決定或行動，以及期限</text>
+  <text x="160" y="774" font-size="36" font-weight="bold" fill="#2563EB">02</text>
+  <text x="240" y="774" font-size="36" fill="#475569">我們接下來會做的事，以及時程</text>
+  <!-- 聯絡方式（註解 24px） -->
+  <text x="160" y="920" font-size="24" fill="#475569">聯絡人姓名 · email@example.com</text>
 </svg>

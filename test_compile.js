@@ -70,6 +70,11 @@ const SLIDES = {
         data-pptx-from="review:left" data-pptx-to="prepare&amp;send:right"/>
   <rect id="prepare&amp;send" x="80" y="910" width="100" height="80" rx="12" fill="#467B72"/>
   <ellipse id="review" cx="430" cy="950" rx="50" ry="40" fill="#7AAE9C"/>
+  <rect id="reveal" x="600" y="1000" width="60" height="40" fill="#C2410C" visibility="hidden"/>
+  <rect id="ghost" x="700" y="1000" width="60" height="40" fill="#C2410C" style="display:none"/>
+  <a href="https://example.com/svg-link"><rect id="svgLink" x="800" y="1000" width="60" height="40" fill="#1D4ED8"/></a>
+  <rect id="hotspot" x="900" y="1000" width="60" height="40" fill="#000000" visibility="hidden"/>
+  <g display="none"><rect id="layerKept" x="1000" y="1000" width="60" height="40" fill="#0F766E"/><rect x="1100" y="1000" width="60" height="40" fill="#ABCDEF"/></g>
   <g id="test-table" data-pptx-native="table">
     <metadata>{"box":[30,30,500,300],"rows":[["月份","件數"],["一月",0],["二月",null]]}</metadata>
     <text x="60" y="100" font-size="40">PreviewOnly</text>
@@ -163,7 +168,9 @@ async function main() {
                 { target: 'review', effect: 'growShrink', scalePercent: 65, start: 'afterPrevious' },
                 { target: 'review', effect: 'motionPath', points: [[0.125, 0]] },
                 { target: 'review', effect: 'motionPath', segments: [['C', 0.12, -0.4, 0.34, -0.4, 0.46, 0], ['L', 0.65, 0]] },
-                { target: 'review', effect: 'flyOut', direction: 'topRight' }
+                { target: 'review', effect: 'flyOut', direction: 'topRight' },
+                { target: 'reveal', effect: 'flyIn', direction: 'left' },
+                { target: 'layerKept', effect: 'fadeIn' }
             ]
         },
         links: {
@@ -171,7 +178,8 @@ async function main() {
                 'prepare&send': { slide: 'slide_2', tooltip: 'Go $& then return' },
                 review: { show: 'short', return: true },
                 'review-link': { action: 'back' },
-                'test-chart': { url: 'https://example.org/?a=1&b=2' }
+                'test-chart': { url: 'https://example.org/?a=1&b=2' },
+                hotspot: { url: 'https://example.com/hot' }
             }
         }
     }));
@@ -284,6 +292,16 @@ async function main() {
     const external = relation(actions.get('test-chart')['r:id']);
     assert.equal(external.TargetMode, 'External');
     assert.equal(external.Target, 'https://example.org/?a=1&b=2');
+    // SVG 的 <a href> 與 show.json 的連結併在一起；show.json 動畫指名的隱藏物件照樣轉換，沒被指名的隱藏物件略過
+    assert.equal(relation(actions.get('svgLink')['r:id']).Target, 'https://example.com/svg-link');
+    assert.ok(slide3.some(sp => sp.includes('name="reveal"')), '動畫指名的隱藏物件要轉換（進場動畫會先藏起來）');
+    assert.ok(!slide3.some(sp => sp.includes('name="ghost"')), '沒被指名的隱藏物件不輸出');
+    const hotspot = slide3.find(sp => sp.includes('name="hotspot"'));
+    assert.ok(hotspot && hotspot.includes('<a:alpha val="0"/>'), '隱藏的連結點擊範圍要保留但完全透明');
+    const layerKept = slide3.find(sp => sp.includes('name="layerKept"'));
+    assert.ok(layerKept && parseInt((layerKept.match(/<a:ext cx="(\d+)"/) || [])[1], 10) > 300000, '隱藏圖層裡被動畫指名的物件要轉換，大小正確');
+    assert.ok(!slide3.find(sp => sp.includes('name="reveal"')).includes('<a:alpha val="0"/>'), '進場動畫的對象照常顯示');
+    assert.ok(!slide3.some(sp => sp.includes('ABCDEF')), '同一個隱藏圖層裡其他物件照樣略過');
     console.log('✓ 放映連結、章節、隱藏頁、自訂順序及跨頁關聯');
     const layoutRel = dataRels.Relationships.Relationship.find(rel => rel.$.Type.endsWith('/slideLayout'));
     const layoutPart = path.posix.resolve('/ppt/slides', layoutRel.$.Target).slice(1);
@@ -487,6 +505,8 @@ async function main() {
   <text x="100" y="700" font-size="18" fill="#0F172A">TinyText</text>
   <text x="100" y="850" font-size="50" fill="#FF5733">OffSpec</text>
   <text x="1800" y="1000" font-size="36" fill="#0F172A" data-lint-ignore="">IgnoredOverflowText</text>
+  <style>@keyframes slideInK { from { transform: translateX(1850px); } to { transform: none; } } .slideIn { animation: slideInK 3s both; }</style>
+  <text class="slideIn" x="100" y="960" font-size="36" fill="#0F172A">SlidingText</text>
 </svg>`);
     const lintResults = await engine.lintProject(lintPath);
     const { errors: lintErrors, warnings: lintWarnings } = lintResults[0];
@@ -496,6 +516,7 @@ async function main() {
     assert.ok(hasError('CardOverflowingText', '卡片'), '應偵測到文字超出卡片');
     assert.ok(hasError('TinyText', '最小字級'), '應偵測到字級過小');
     assert.ok(!lintErrors.some(e => e.includes('IgnoredOverflowText')), 'data-lint-ignore 應略過檢查');
+    assert.ok(!lintErrors.some(e => e.includes('SlidingText')), 'CSS 動畫取播完的位置檢查（第 0 秒在畫面外不算）');
     assert.strictEqual(lintErrors.length, 4, `應只有 4 個錯誤，實際：${lintErrors.join(' / ')}`);
     assert.ok(lintWarnings.some(w => w.includes('#FF5733')), '應警告色票以外的顏色');
     assert.ok(lintWarnings.some(w => w.includes('50px')), '應警告字體階層以外的字級');
