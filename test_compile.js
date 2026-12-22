@@ -170,7 +170,11 @@ async function main() {
                 { target: 'review', effect: 'motionPath', segments: [['C', 0.12, -0.4, 0.34, -0.4, 0.46, 0], ['L', 0.65, 0]] },
                 { target: 'review', effect: 'flyOut', direction: 'topRight' },
                 { target: 'reveal', effect: 'flyIn', direction: 'left' },
-                { target: 'layerKept', effect: 'fadeIn' }
+                { target: 'layerKept', effect: 'fadeIn' },
+                { target: 'review', effect: 'motionPath', points: [[0.7, 0.1]], from: 'previous', easing: 'linear' },
+                { target: 'reveal', effect: 'motionPath', points: [[0, 0]], from: [-0.9, 0], start: 'withPrevious' },
+                { target: ['reveal', 'layerKept'], effect: 'floatIn', start: 'withPrevious', delayMs: 300, staggerMs: 120 },
+                { target: 'review', effect: 'wipeIn', direction: 'right', start: 'afterPrevious' }
             ]
         },
         links: {
@@ -201,6 +205,16 @@ async function main() {
     assert.match(motion, /path="M 0 0 L 0.125 0 E"/);
     assert.match(motion, /path="M 0 0 C 0.12 -0.4 0.34 -0.4 0.46 0 L 0.65 0 E"/);
 
+    // 接續路徑從上一段終點出發；延遲讓物件重疊出場；下一階段要等最晚結束的物件（420 + 600）。
+    assert.match(motion, /path="M 0.65 0 L 0.7 0.1 E"/);
+    assert.match(motion, /path="M 0 0 L 0.125 0 E"[^>]*><p:cBhvr><p:cTn id="\d+" dur="500" accel="50000" decel="50000"/);
+    assert.match(motion, /path="M 0.65 0 L 0.7 0.1 E"[^>]*><p:cBhvr><p:cTn id="\d+" dur="500" fill="hold"/);
+    assert.match(motion, /path="M -0.9 0 L 0 0 E"/);
+    assert.match(motion, /presetID="42" presetClass="entr"[^>]+nodeType="withEffect"><p:stCondLst><p:cond delay="300"/);
+    assert.match(motion, /presetID="42" presetClass="entr"[^>]+nodeType="withEffect"><p:stCondLst><p:cond delay="420"/);
+    assert.match(motion, /<p:cond delay="1020"\/><\/p:stCondLst><p:childTnLst><p:par><p:cTn id="\d+" presetID="22" presetClass="entr" presetSubtype="2"/);
+    assert.match(motion, /filter="wipe\(right\)"/);
+
     const { readMotion } = require('./utils/pptx/slide_motion');
     const points = [[0.125, 0]];
     for (const invalid of [
@@ -208,11 +222,27 @@ async function main() {
         { effect: 'motionPath', segments: [['C', 0, 0, 1, 1]] },
         { effect: 'flyIn', direction: 'upward' },
         { effect: 'spin', direction: 'left' },
-        { effect: 'growShrink', scalePercent: 0 }
+        { effect: 'growShrink', scalePercent: 0 },
+        { effect: 'wipeIn', direction: 'topLeft' },
+        { effect: 'floatIn', direction: 'left' },
+        { effect: 'fadeIn', easing: 'out' },
+        { effect: 'motionPath', points, easing: 'bounce' },
+        { effect: 'fadeIn', from: 'previous' },
+        { effect: 'motionPath', points, from: [0.1] },
+        { effect: 'motionPath', points, from: 'previous', trigger: 'reveal' }
     ]) {
         assert.throws(() => readMotion({ animations: { slide_8: [{ target: 'review', ...invalid }] } },
             new Set(['slide_8']), message => { throw new Error(message); }), /效果參數無效/);
     }
+
+    const failMotion = message => { throw new Error(message); };
+    const readOne = item => readMotion({ animations: { slide_8: [item] } }, new Set(['slide_8']), failMotion);
+    assert.throws(() => readOne({ target: 'review', effect: 'fadeIn', delayMs: -1 }), /動畫設定無效/);
+    assert.throws(() => readOne({ target: 'review', effect: 'fadeIn', staggerMs: 100 }), /staggerMs 只能搭配/);
+    assert.throws(() => readOne({ target: [], effect: 'fadeIn' }), /target 陣列設定無效/);
+    assert.throws(() => readOne({ target: ['review', 'review'], effect: 'fadeIn' }), /target 陣列設定無效/);
+    assert.throws(() => readOne({ target: ['review', 'reveal'], effect: 'fadeIn', byParagraph: true }), /target 陣列設定無效/);
+    assert.throws(() => readOne({ target: 'review', effect: 'motionPath', points, from: 'previous' }), /前面沒有 motionPath/);
 
     // 講稿依 SVG 檔名配對，並寫入該投影片關聯的備忘稿內文。
     for (const [slideNumber, expectedNotes] of [openingNotes, '', closingNotes].entries()) {
@@ -538,6 +568,7 @@ async function main() {
 
     // ─── 原生動畫預設目錄全量回歸（198 個一般預設 + 10 個專用預設與 3D／墨跡／媒體目標）───
     await testPresetCatalog(engine);
+    await testMotionGroups(engine);
     await testSpecialNativeMotion(engine);
 
     console.log('🎉 所有編譯回歸測試順利通過！');
@@ -836,6 +867,71 @@ function makeMinimalGlb() {
     header.writeUInt32LE(padded.length, 12);
     header.write('JSON', 16);
     return Buffer.concat([header, padded]);
+}
+
+// 動畫指名的 <g>：圖形、文字、巢狀圖示包成同一個 PowerPoint 群組，動畫以群組為對象。
+async function testMotionGroups(engine) {
+    const { extractSpTreeObjects } = require('./utils/pptx/special_objects');
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-groups-'));
+    fs.mkdirSync(path.join(project, 'slides'));
+    fs.writeFileSync(path.join(project, 'slides', 'slide_1.svg'), `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+  <g id="card&amp;1"><rect x="100" y="100" width="600" height="200" fill="#DDDDDD"/>
+    <g id="inner-icon" transform="translate(120 120) scale(2)"><circle cx="20" cy="20" r="10" fill="#AA0000"/><rect x="40" y="10" width="20" height="20" fill="#00AA00"/></g>
+    <text id="card-title" x="300" y="200" font-size="40" fill="#111111">卡片標題</text></g>
+  <rect id="between" x="800" y="100" width="100" height="100" fill="#0000AA"/>
+  <g><circle cx="1000" cy="500" r="20" fill="#123456"/><circle cx="1100" cy="500" r="20" fill="#123456"/>
+    <g id="nested"><rect x="1200" y="480" width="40" height="40" fill="#654321"/><path d="M 1200 540 L 1240 560" stroke="#654321" stroke-width="4"/></g></g>
+  <g id="lone"><rect x="1400" y="400" width="100" height="100" fill="#336699" transform="rotate(45 1450 450)"/></g>
+  <g id="hidden-hint" display="none"><rect x="100" y="800" width="300" height="80" fill="#FFCC00"/><text x="120" y="850" font-size="32" fill="#111111">提示</text></g>
+  <g id="plain"><circle cx="1600" cy="800" r="20" fill="#222222"/><circle cx="1700" cy="800" r="20" fill="#222222"/></g>
+</svg>`, 'utf8');
+    const writeShow = show => fs.writeFileSync(path.join(project, 'show.json'), JSON.stringify(show), 'utf8');
+    const compile = () => engine.compileProject(project, 'groups.pptx', { screenshot: false });
+    writeShow({ animations: { slide_1: [
+        { target: 'card&1', effect: 'preset', preset: 'entr.53' },
+        { target: ['nested', 'lone'], effect: 'floatIn', staggerMs: 100 },
+        { target: 'hidden-hint', effect: 'fadeIn', trigger: 'between' }
+    ] } });
+    const zip = await JSZip.loadAsync(fs.readFileSync(await compile()));
+    const xml = await zip.file('ppt/slides/slide1.xml').async('string');
+    const objects = extractSpTreeObjects(xml).map(item => ({ ...item, name: /name="([^"]*)"/.exec(item.xml)[1], id: /id="(\d+)"/.exec(item.xml)[1] }));
+    const find = name => {
+        const found = objects.filter(item => item.name === name);
+        assert.strictEqual(found.length, 1, `最上層應有唯一的 ${name}`);
+        return found[0];
+    };
+    const card = find('card&amp;1');
+    assert.strictEqual(card.tag, 'p:grpSp');
+    assert.strictEqual((card.xml.match(/<p:sp>/g) || []).length, 4, '底板、兩個圖示圖形、文字都在同一組');
+    assert.match(card.xml, /name="card-title"[^]*卡片標題/);
+    assert.strictEqual((xml.match(/卡片標題/g) || []).length, 1, '成員不可重複或遺失');
+    const [, off, ext] = /<p:grpSpPr><a:xfrm><a:off ([^>]+)\/><a:ext ([^>]+)\/>/.exec(card.xml);
+    assert.ok(card.xml.includes(`<a:chOff ${off}/><a:chExt ${ext}/>`), '群組內沿用投影片座標');
+    assert.ok(card.xml.includes(`<p:spPr><a:xfrm><a:off ${off}/><a:ext ${ext}/>`), '群組外框等於卡片底板的範圍');
+    assert.ok(objects.indexOf(card) < objects.indexOf(find('between')), '群組留在原本的圖層順序');
+    assert.strictEqual((find('nested').xml.match(/<p:sp>/g) || []).length, 2);
+    const lone = find('lone');
+    const size = /<p:grpSpPr>[^]*?<a:ext cx="(\d+)" cy="(\d+)"/.exec(lone.xml).slice(1).map(Number);
+    assert.ok(size.every(value => Math.abs(value - 100 * Math.SQRT2 * 6350) < 6350 * 2), `旋轉過的成員要用旋轉後的範圍：${size}`);
+    assert.strictEqual((find('hidden-hint').xml.match(/<p:sp>/g) || []).length, 2, '隱藏的群組被指名時照常轉換');
+    assert.ok(objects.some(item => /^Group_.*_plain$/.test(item.name)), '沒被指名的群組維持原本的做法');
+    const ids = Array.from(xml.matchAll(/<p:cNvPr id="(\d+)"/g), m => m[1]);
+    assert.strictEqual(new Set(ids).size, ids.length, '物件 ID 不可重複');
+    const timing = xml.split('<p:timing>')[1];
+    for (const item of [card, find('nested'), lone, find('hidden-hint')]) assert.ok(timing.includes(`spid="${item.id}"`), `${item.name} 應以群組為動畫對象`);
+
+    for (const [animations, inner] of [
+        [[{ target: 'card&1', effect: 'fadeIn' }, { target: 'card-title', effect: 'fadeIn' }], 'card-title'],
+        [[{ target: 'card&1', effect: 'fadeIn' }, { target: 'inner-icon', effect: 'fadeIn' }], 'inner-icon'],
+        [[{ target: 'card&1', effect: 'spin', trigger: 'card-title' }], 'card-title']
+    ]) {
+        writeShow({ animations: { slide_1: animations } });
+        await assert.rejects(compile(), new RegExp(`群組 card&1 已經整組一起動，裡面的 ${inner}`));
+    }
+    writeShow({ links: { slide_1: { 'card&1': { url: 'https://example.com' } } } });
+    await assert.rejects(compile(), /一般 <g> 群組不支援連結/);
+    console.log('✓ 整組動畫（卡片、巢狀圖示、文字、旋轉、隱藏群組、觸發與衝突防呆）');
 }
 
 async function testSpecialNativeMotion(engine) {

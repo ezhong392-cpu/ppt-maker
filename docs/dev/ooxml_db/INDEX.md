@@ -1,6 +1,6 @@
 # [INDEX] OOXML PresentationML 層級式數據庫 (V2.0)
 
-本資料庫記錄 `ppt-maker` 的 OOXML 部件、封裝關聯與 PowerPoint 相容性。格式以 ECMA-376 和 Microsoft Office 擴充規格為參考。SVG 與 JSON 的使用方式見 [PPTX 進階功能指南](../../PPTX_ADVANCED_FEATURES.md)。
+本資料庫記錄 `ppt-maker` 的 OOXML 部件、封裝關聯與 PowerPoint 相容性。格式以 ECMA-376 和 Microsoft Office 擴充規格為參考。SVG 與 JSON 的使用方式見 [PPTX 進階功能指南](../../PPTX_ADVANCED_FEATURES.md)，動畫語法見 [動畫與轉場語法](../../MOTION_SYNTAX.md)。
 
 ## 🚀 最小可行性簡報 Checklist (Minimum Presentation Checklist)
 在生成任何 `.pptx` 檔案前，必須確保以下部件完整且關聯正確：

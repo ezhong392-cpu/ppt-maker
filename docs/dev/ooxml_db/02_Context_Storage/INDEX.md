@@ -10,10 +10,6 @@
   - `theme.xml` (根元素) 與 `officeStyleSheet`。
 - **[slide_size_config.md](slide_size_config.md)**: 
   - 座標單位換算規則 (EMUs/Inches)。
-- **[view_props.md](view_props.md)**: 
-  - 投影片檢視方式定義。
-- **[core_app_props.md](core_app_props.md)**: 
-  - 中繼資料屬性定義。
 
 > [!IMPORTANT]
 > 繪圖單位 (Units) 必須嚴格遵守 `1 inch = 914400 EMUs`。

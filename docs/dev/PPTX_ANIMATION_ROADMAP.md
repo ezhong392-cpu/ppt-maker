@@ -17,7 +17,7 @@
 - 接入所有已核對的一般物件效果，包含擦去、浮入／浮出、Zoom、Pulse 和可按名稱套用的路徑。共用一套預設查找和時間樹寫入流程，保留效果特有的 DrawingML 行為及終止狀態。原生效果可在 PowerPoint 動畫窗格辨識。
 - 保持現有 `show.json` 的效果與欄位相容，包含 `points`、`segments`、逐段、開始順序及物件觸發。Zoom 與強調類的 `growShrink` 分別保留。新增預設識別碼或具名入口，明確拒絕無效效果、互斥參數及不相容的目標。
 - 依物件處理文字範圍、筆跡重播／倒帶、3D 模型入場／離場與強調、媒體播放控制。若目前 SVG／PPTX 編譯器缺少對應的原生目標，將目標支援列為相依實作，待原生效果可以播放後才標記完成。文件同時記錄適用的版本與物件限制。
-- 說明與 SVG／JSON 範例放在 `docs/PPTX_ADVANCED_FEATURES.md`，由 `SKILL.md` 導引。原生樣本的對應、相容性與驗收觀察放在 `docs/dev/ooxml_db`。
+- 說明與 SVG／JSON 範例放在 `docs/MOTION_SYNTAX.md`（3D、墨跡與媒體物件在 `docs/PPTX_ADVANCED_FEATURES.md`），由 `SKILL.md` 導引。原生樣本的對應、相容性與驗收觀察放在 `docs/dev/ooxml_db`。
 
 ## 3. 驗收與交付
 

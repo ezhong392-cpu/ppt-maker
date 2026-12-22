@@ -157,7 +157,7 @@ OOXML 原生：X 個 ✅   截圖：Y 個 📷   截圖率：Z%（目標 ≤ 20%
 | CSS 屬性 → pptxgenjs 精確對照 | [mappings/css_to_pptx_full.md](mappings/css_to_pptx_full.md) |
 | 所有可用的 ShapeType 清單 | [mappings/shape_type_catalog.md](mappings/shape_type_catalog.md) |
 | px / pt / emu / inch 換算 | [mappings/units_conversion.md](mappings/units_conversion.md) |
-| OOXML 底層 XML 結構驗證 | [../04_Drawing_ML_Elements/](../04_Drawing_ML_Elements/) |
+| OOXML 底層 XML 結構驗證 | [04_Drawing_ML_Elements/](04_Drawing_ML_Elements/) |
 
 ---
 

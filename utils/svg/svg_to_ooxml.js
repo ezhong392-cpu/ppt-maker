@@ -9,7 +9,7 @@ const path = require('path');
 const JSZip = require('jszip');
 const { applySlideMaster } = require('../pptx/slide_master');
 const { applySlideShow, ensureMediaTimings } = require('../pptx/slide_show');
-const { applySpecialObjects } = require('../pptx/special_objects');
+const { applySpecialObjects, extractSpTreeObjects } = require('../pptx/special_objects');
 
 /**
  * 重組 XML 將帶有相同群組標記的 shapes 重構為 <p:grpSp> 群組
@@ -131,6 +131,43 @@ function groupShapesInXml(xmlContent, startGroupId = 10000) {
     }
 
     return newXml;
+}
+
+/** 物件的外框（EMU）。旋轉過的物件取旋轉後的範圍，群組中心才會落在看到的正中央。 */
+function objectBounds(xml) {
+    const xfrm = /<(?:a|p):xfrm\b([^>]*)>\s*<a:off x="(-?\d+)" y="(-?\d+)"\/>\s*<a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(xml);
+    if (!xfrm) return null;
+    const [x, y, w, h] = xfrm.slice(2).map(Number);
+    const angle = Number(/\brot="(-?\d+)"/.exec(xfrm[1])?.[1] || 0) / 60000 * Math.PI / 180;
+    const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+    const halfW = (w * cos + h * sin) / 2, halfH = (w * sin + h * cos) / 2;
+    const cx = x + w / 2, cy = y + h / 2;
+    return [cx - halfW, cy - halfH, cx + halfW, cy + halfH];
+}
+
+/**
+ * 把動畫指名的 <g> 包成一個 PowerPoint 群組，名稱用 SVG 的 id，動畫就能以整組為對象。
+ * 群組內沿用投影片座標（chOff/chExt 與 off/ext 相同），成員不必改位置。
+ */
+function wrapMotionGroups(xml, motionGroups) {
+    for (const [groupId, names] of motionGroups) {
+        const members = extractSpTreeObjects(xml).map(item => item.xml)
+            .filter(item => names.some(name => item.includes(`name="${name}"`)));
+        const boxes = members.map(objectBounds).filter(Boolean);
+        if (!boxes.length) throw new Error(`PPTX 缺少群組 ${groupId} 的物件。`);
+        const left = Math.round(Math.min(...boxes.map(b => b[0]))), top = Math.round(Math.min(...boxes.map(b => b[1])));
+        const width = Math.max(1, Math.round(Math.max(...boxes.map(b => b[2]))) - left);
+        const height = Math.max(1, Math.round(Math.max(...boxes.map(b => b[3]))) - top);
+        const id = Math.max(...Array.from(xml.matchAll(/<(?:p|p14):cNvPr id="(\d+)"/g), m => Number(m[1]))) + 1;
+        const group = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${escapeXmlAttribute(groupId)}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+            `<p:grpSpPr><a:xfrm><a:off x="${left}" y="${top}"/><a:ext cx="${width}" cy="${height}"/>` +
+            `<a:chOff x="${left}" y="${top}"/><a:chExt cx="${width}" cy="${height}"/></a:xfrm></p:grpSpPr>` +
+            members.join('') + '</p:grpSp>';
+        // 先移除後面的成員，最後才把第一個換成群組，免得在群組裡又找到同一段 XML
+        for (const member of members.slice(1)) xml = xml.replace(member, '');
+        xml = xml.replace(members[0], () => group);
+    }
+    return xml;
 }
 
 /**
@@ -387,6 +424,7 @@ async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(),
 
         const objects = slideObjects.get(slideFile);
         if (objects) {
+            if (objects.motionGroups?.size) xmlContent = wrapMotionGroups(xmlContent, objects.motionGroups);
             xmlContent = applyObjectNamesAndConnections(xmlContent, objects);
             slideModified = true;
         }

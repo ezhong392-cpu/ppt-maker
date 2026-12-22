@@ -2,7 +2,7 @@
 
 本資料夾給**維護轉換器程式**的人參考，製作簡報的 AI 不需要閱讀。
 
-- [OOXML 資料庫](ooxml_db/INDEX.md)記錄部件結構、封裝關聯、單位換算與 PowerPoint 相容性。日常製作簡報所需的 SVG／JSON 用法見 [PPTX 進階功能指南](../PPTX_ADVANCED_FEATURES.md)。
+- [OOXML 資料庫](ooxml_db/INDEX.md)記錄部件結構、封裝關聯、單位換算與 PowerPoint 相容性。日常製作簡報所需的 SVG／JSON 用法見 [PPTX 進階功能指南](../PPTX_ADVANCED_FEATURES.md)，動畫語法見 [動畫與轉場語法](../MOTION_SYNTAX.md)。
 - `pptxgenjs-api.md`：pptxgenjs API 速查。
 - `AI_FLAVOR_RESEARCH.md`：`docs/ANTI_AI_FLAVOR.md` 背後的研究來源與取捨，增修去 AI 味規則時對照。
 

@@ -276,7 +276,7 @@ class Engine {
                 // 其他（連結、觸發、離場與強調動畫）轉成完全透明
                 const anims = show?.motion?.get(stem)?.animations || [];
                 const isEntrance = anim => anim.effect === 'preset' ? /^entr\./.test(anim.preset || '')
-                    : ['appear', 'fadeIn', 'flyIn', 'inkReplay'].includes(anim.effect);
+                    : ['appear', 'fadeIn', 'flyIn', 'floatIn', 'wipeIn', 'inkReplay'].includes(anim.effect);
                 const revealIds = anims.filter(isEntrance).map(anim => anim.target);
                 const ghostIds = [...(show?.links.get(stem)?.keys() || []), ...anims.flatMap(anim => [anim.target, anim.trigger])]
                     .filter(id => id && !revealIds.includes(id));
@@ -289,7 +289,7 @@ class Engine {
                     null,
                     `SLIDE_${i + 1}`,
                     pathCount,
-                    { revealIds, ghostIds }
+                    { revealIds, ghostIds, motionIds: anims.flatMap(anim => [anim.target, anim.trigger]).filter(Boolean) }
                 );
                 if (!customLayout && (res.placeholders?.size || res.masterPreview)) {
                     throw new Error(`${svgPath}: 請先在 master.json 的 slides 指定版面，才能使用母片標記。`);
@@ -317,9 +317,9 @@ class Engine {
                     }
                     show.links.set(stem, links);
                 }
-                verifyShowObjects(show, stem, res.objectNames, res.objectKinds);
+                verifyShowObjects(show, stem, res.objectNames, res.objectKinds, res.motionGroups);
                 Object.assign(replacements, res.replacements);
-                if (res.objectNames?.size || res.connections?.length || res.specialObjects?.length) {
+                if (res.objectNames?.size || res.motionGroups?.size || res.connections?.length || res.specialObjects?.length) {
                     slideObjects.set(`ppt/slides/slide${i + 1}.xml`, res);
                 }
                 pathCount = res.nextPathCount;

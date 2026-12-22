@@ -100,8 +100,8 @@ function readShowConfig(projectPath, slideSvgs) {
     return { file, stems, hidden, sections: ranges, shows, links, motion: readMotion(spec, order, fail) };
 }
 
-function verifyShowObjects(config, stem, objectNames, objectKinds = new Map()) {
-    const available = new Set(objectNames.values());
+function verifyShowObjects(config, stem, objectNames, objectKinds = new Map(), motionGroups = new Map()) {
+    const available = new Set([...objectNames.values(), ...motionGroups.keys()]);
     for (const anim of config?.motion?.get(stem)?.animations || []) {
         const { target, trigger } = anim;
         for (const name of trigger ? [target, trigger] : [target]) {

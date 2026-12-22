@@ -3,7 +3,7 @@ const { extractSpTreeObjects, detectXmlObjectKind } = require('./special_objects
 const presetCatalog = require('./animation_presets.json');
 
 const triggers = { click: 'clickEffect', withPrevious: 'withEffect', afterPrevious: 'afterEffect' };
-const paragraphEffects = ['appear', 'disappear', 'fadeIn', 'fadeOut'];
+const paragraphEffects = ['appear', 'disappear', 'fadeIn', 'fadeOut', 'floatIn', 'wipeIn'];
 const specialEffectAliases = {
     inkReplay: 'entr.63',
     inkRewind: 'exit.63',
@@ -13,7 +13,7 @@ const specialEffectAliases = {
 };
 const effects = [
     ...paragraphEffects,
-    'flyIn', 'flyOut', 'spin', 'growShrink', 'motionPath', 'preset',
+    'wipeOut', 'flyIn', 'flyOut', 'spin', 'growShrink', 'motionPath', 'preset',
     ...Object.keys(specialEffectAliases)
 ];
 const presetKeyPattern = /^(entr|emph|exit|path|mediacall)\.\d+$/;
@@ -21,8 +21,25 @@ const flyDirections = {
     top: 1, right: 2, bottom: 4, left: 8,
     topRight: 3, bottomRight: 6, topLeft: 9, bottomLeft: 12
 };
+const wipeFilters = { top: 'up', right: 'right', bottom: 'down', left: 'left' };
+// 各效果可用的方向：擦去是「從哪一邊開始畫」，浮現是「從哪一邊浮上來」
+const directionsByEffect = {
+    flyIn: Object.keys(flyDirections), flyOut: Object.keys(flyDirections),
+    wipeIn: Object.keys(wipeFilters), wipeOut: Object.keys(wipeFilters),
+    floatIn: ['bottom', 'top']
+};
+// 緩動 → 時間節點的 accel／decel。等速移動看起來像機器，會移動的效果預設都有起步與收尾。
+const easings = {
+    linear: '', in: ' accel="100000"', out: ' decel="100000"', inOut: ' accel="50000" decel="50000"'
+};
+const defaultEasing = {
+    flyIn: 'out', flyOut: 'in', floatIn: 'out', wipeIn: 'inOut', wipeOut: 'inOut',
+    motionPath: 'inOut', growShrink: 'inOut', spin: 'linear'
+};
+const FLOAT_DISTANCE = 0.04; // 浮現的位移，佔投影片高度的比例
 const isTime = value => Number.isInteger(value) && value >= 0 && value <= 2147483647;
 const isCoordinate = value => Number.isFinite(value) && Math.abs(value) <= 10;
+const isPoint = value => Array.isArray(value) && value.length === 2 && value.every(isCoordinate);
 
 function lookupPreset(key) {
     if (Object.hasOwn(presetCatalog.presets, key)) return presetCatalog.presets[key];
@@ -56,12 +73,47 @@ function assertCompatibleTargetKind(requiredKind, actualKind, target, label, eff
 function validPath(item) {
     if ('points' in item) {
         return !('segments' in item) && Array.isArray(item.points) && item.points.length > 0 &&
-            item.points.every(p => Array.isArray(p) && p.length === 2 && p.every(isCoordinate));
+            item.points.every(isPoint);
     }
     return Array.isArray(item.segments) && item.segments.length > 0 &&
         item.segments.every(segment => Array.isArray(segment) &&
             ((segment[0] === 'L' && segment.length === 3) || (segment[0] === 'C' && segment.length === 7)) &&
             segment.slice(1).every(isCoordinate));
+}
+
+// target 可寫成陣列：第一個沿用 start，其餘跟著一起播，每個再多等 staggerMs。
+function expandTargets(entries, label, fail) {
+    return entries.flatMap((item, i) => {
+        if (!item || typeof item !== 'object' || !Array.isArray(item.target)) {
+            if (item && typeof item === 'object' && 'staggerMs' in item) fail(label + '[' + i + '] staggerMs 只能搭配 target 陣列。');
+            return [item];
+        }
+        const { target: targets, staggerMs = 0, ...rest } = item;
+        if (!targets.length || new Set(targets).size !== targets.length || !isTime(staggerMs) ||
+            ('delayMs' in rest && !isTime(rest.delayMs)) || rest.byParagraph) {
+            fail(label + '[' + i + '] target 陣列設定無效：物件不可重複、staggerMs 須為 0 以上的整數毫秒，且不可搭配 byParagraph。');
+        }
+        return targets.map((target, n) => {
+            const delayMs = (rest.delayMs ?? 0) + n * staggerMs;
+            const next = { ...rest, target };
+            if (delayMs) next.delayMs = delayMs;
+            if (n && !rest.trigger) next.start = 'withPrevious';
+            return next;
+        });
+    });
+}
+
+// from: "previous" 接在同一物件上一段路徑的終點繼續走，否則 PowerPoint 會先跳回原位；
+// from: [x, y] 從指定位置出發，終點寫 [0, 0] 就是走到設計稿上的位置。
+function linkPaths(animations, label, fail) {
+    const ends = new Map();
+    return animations.map((item, i) => {
+        if (item.effect !== 'motionPath' || item.trigger) return item;
+        const from = item.from === 'previous' ? ends.get(item.target) : item.from;
+        if (item.from && !from) fail(label + '[' + i + '] ' + item.target + ' 前面沒有 motionPath，不能用 from: "previous"。');
+        ends.set(item.target, (item.segments ?? item.points).at(-1).slice(-2));
+        return from ? { ...item, from } : item;
+    });
 }
 
 function readMotion(spec, order, fail) {
@@ -90,13 +142,15 @@ function readMotion(spec, order, fail) {
                 page.transition = value;
             } else {
                 if (!Array.isArray(value)) fail(label + ' 須為依播放順序排列的動畫陣列。');
-                page.animations = value.map((item, i) => {
+                page.animations = linkPaths(expandTargets(value, label, fail).map((item, i) => {
                     check(item, ['target', 'effect', 'preset', 'start', 'durationMs', 'degrees', 'points', 'segments',
-                        'direction', 'scalePercent', 'byParagraph', 'trigger']);
+                        'direction', 'scalePercent', 'byParagraph', 'trigger', 'delayMs', 'easing', 'from']);
                     if (('degrees' in item && (item.effect !== 'spin' || !Number.isFinite(item.degrees) || Math.abs(item.degrees) > 3600)) ||
                         (item.effect === 'motionPath' ? !validPath(item) : 'points' in item || 'segments' in item) ||
-                        ('direction' in item && (!['flyIn', 'flyOut'].includes(item.effect) ||
-                            typeof item.direction !== 'string' || !Object.hasOwn(flyDirections, item.direction))) ||
+                        ('direction' in item && !directionsByEffect[item.effect]?.includes(item.direction)) ||
+                        ('easing' in item && (!Object.hasOwn(defaultEasing, item.effect) || typeof item.easing !== 'string' ||
+                            !Object.hasOwn(easings, item.easing))) ||
+                        ('from' in item && (item.effect !== 'motionPath' || !(item.from === 'previous' ? !item.trigger : isPoint(item.from)))) ||
                         ('scalePercent' in item && (item.effect !== 'growShrink' ||
                             !Number.isFinite(item.scalePercent) || item.scalePercent < 1 || item.scalePercent > 1000)) ||
                         ('preset' in item && item.effect !== 'preset') ||
@@ -105,6 +159,7 @@ function readMotion(spec, order, fail) {
                         fail(label + '[' + i + '] 效果參數無效。');
                     if (typeof item.target !== 'string' || !item.target.trim() || !effects.includes(item.effect) ||
                         ('start' in item && !Object.hasOwn(triggers, item.start)) ||
+                        ('delayMs' in item && !isTime(item.delayMs)) ||
                         ('durationMs' in item && (!isTime(item.durationMs) || item.durationMs < 1)))
                         fail(label + '[' + i + '] 動畫設定無效。');
                     if (item.effect === 'preset') {
@@ -127,9 +182,9 @@ function readMotion(spec, order, fail) {
                         const defaultDur = presetKey === 'mediacall.1' ? null : presetDef.defaultDurationMs;
                         return { start: 'click', durationMs: defaultDur, ...item };
                     }
-                    const durationMs = { appear: 1, disappear: 1, growShrink: 2000 }[item.effect] ?? 500;
+                    const durationMs = { appear: 1, disappear: 1, growShrink: 2000, floatIn: 600 }[item.effect] ?? 500;
                     return { start: 'click', durationMs, ...item };
-                });
+                }), label, fail);
             }
         }
     }
@@ -187,8 +242,10 @@ function timingXml(animations = [], xml, label, mediaMeta = new Map()) {
         return null;
     };
 
-    function effectXml({ effect, preset: presetKey, target, start, durationMs, degrees = 360, points, segments,
-        direction = 'bottom', scalePercent = 150, paragraph, group }) {
+    function effectXml({ effect, preset: presetKey, target, start, durationMs, degrees = 360, points, segments, from = [0, 0],
+        direction = effect.startsWith('wipe') ? 'left' : 'bottom', scalePercent = 150, delayMs = 0,
+        easing = defaultEasing[effect] ?? 'linear', paragraph, group }) {
+        const ease = easings[easing];
         const id = names.get(escapeXml(target));
         if (!id) throw new Error(label + ' 找不到唯一的 PPTX 物件 ' + target);
         const actualKind = kinds.get(id) || 'general';
@@ -205,7 +262,7 @@ function timingXml(animations = [], xml, label, mediaMeta = new Map()) {
             if (effectivePresetKey === 'mediacall.1' && (resolvedDur === null || resolvedDur === undefined)) {
                 resolvedDur = resolveMediaInfo(id, target)?.durationMs || presetDef.defaultDurationMs || 12000;
             }
-            return presetXml(presetDef, id, start, resolvedDur, attrs);
+            return presetXml(presetDef, id, start, resolvedDur, attrs, delayMs);
         }
 
         const range = paragraph === undefined ? '/>' : '><p:txEl><p:pRg st="' + paragraph + '" end="' + paragraph + '"/></p:txEl></p:spTgt>';
@@ -213,35 +270,41 @@ function timingXml(animations = [], xml, label, mediaMeta = new Map()) {
         if (effect === 'growShrink') {
             const preset = attrs() + ' presetID="6" presetClass="emph" presetSubtype="0" fill="hold" nodeType="' + triggers[start] + '"';
             const amount = Math.round(scalePercent * 1000);
-            const behavior = '<p:cBhvr><p:cTn ' + attrs() + ' dur="' + durationMs + '" fill="hold"/>' + dest + '</p:cBhvr>';
-            return par(preset, condition(0), '<p:animScale>' + behavior + '<p:by x="' + amount + '" y="' + amount + '"/></p:animScale>');
+            const behavior = '<p:cBhvr><p:cTn ' + attrs() + ' dur="' + durationMs + '"' + ease + ' fill="hold"/>' + dest + '</p:cBhvr>';
+            return par(preset, condition(delayMs), '<p:animScale>' + behavior + '<p:by x="' + amount + '" y="' + amount + '"/></p:animScale>');
         }
         if (effect === 'spin' || effect === 'motionPath') {
             const spin = effect === 'spin';
             const tag = spin ? 'animRot' : 'animMotion';
             const params = spin ? 'by="' + Math.round(degrees * 60000) + '"' :
-                'origin="layout" pathEditMode="relative" path="M 0 0 ' +
+                'origin="layout" pathEditMode="relative" path="M ' + from.join(' ') + ' ' +
                 (segments ?? points.map(point => ['L', ...point])).map(segment => segment.join(' ')).join(' ') + ' E"';
             const preset = attrs() + ' presetID="' + (spin ? '8' : '0') + '" presetClass="' + (spin ? 'emph' : 'path') +
                 '" presetSubtype="0" fill="hold" nodeType="' + triggers[start] + '"';
-            const behavior = '<p:cBhvr><p:cTn ' + attrs() + ' dur="' + durationMs + '" fill="hold"/>' + dest + '<p:attrNameLst>' +
+            const behavior = '<p:cBhvr><p:cTn ' + attrs() + ' dur="' + durationMs + '"' + ease + ' fill="hold"/>' + dest + '<p:attrNameLst>' +
                 (spin ? '<p:attrName>r</p:attrName>' : '<p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName>') + '</p:attrNameLst></p:cBhvr>';
-            return par(preset, condition(0), '<p:' + tag + ' ' + params + '>' + behavior + '</p:' + tag + '>');
+            return par(preset, condition(delayMs), '<p:' + tag + ' ' + params + '>' + behavior + '</p:' + tag + '>');
         }
         const fade = effect.startsWith('fade');
         const fly = effect === 'flyIn' || effect === 'flyOut';
-        const exit = effect === 'fadeOut' || effect === 'disappear' || effect === 'flyOut';
-        const subtype = fly ? flyDirections[direction] : 0;
-        const preset = attrs() + ' presetID="' + (fly ? 2 : fade ? 10 : 1) + '" presetClass="' + (exit ? 'exit' : 'entr') +
+        const wipe = effect === 'wipeIn' || effect === 'wipeOut';
+        const float = effect === 'floatIn';
+        const exit = effect.endsWith('Out') || effect === 'disappear';
+        const subtype = fly || wipe ? flyDirections[direction] : 0;
+        const presetID = fly ? 2 : wipe ? 22 : float ? (direction === 'top' ? 47 : 42) : fade ? 10 : 1;
+        const preset = attrs() + ' presetID="' + presetID + '" presetClass="' + (exit ? 'exit' : 'entr') +
             '" presetSubtype="' + subtype + '" fill="hold" ' + (paragraph === undefined ? '' : 'grpId="' + group + '" ') + 'nodeType="' + triggers[start] + '"';
-        const delay = exit || (!fade && !fly) ? durationMs - 1 : 0;
+        const delay = exit || effect === 'appear' ? durationMs - 1 : 0;
         const visibility = '<p:set><p:cBhvr><p:cTn ' + attrs() + ' dur="1" fill="hold">' + condition(delay) +
             '</p:cTn>' + dest + '<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst>' +
             '</p:cBhvr><p:to><p:strVal val="' + (exit ? 'hidden' : 'visible') + '"/></p:to></p:set>';
-        const animation = fly ? flyXml(subtype, exit, durationMs, dest, attrs) :
-            fade ? '<p:animEffect transition="' + (exit ? 'out' : 'in') + '" filter="fade"><p:cBhvr><p:cTn ' +
-            attrs() + ' dur="' + durationMs + '"/>' + dest + '</p:cBhvr></p:animEffect>' : '';
-        return par(preset, condition(0), exit ? animation + visibility : visibility + animation);
+        const filter = wipe ? 'wipe(' + wipeFilters[direction] + ')' : fade || float ? 'fade' : '';
+        const animation = (fly ? flyXml(subtype, exit, durationMs, dest, attrs, ease) : '') +
+            (filter ? '<p:animEffect transition="' + (exit ? 'out' : 'in') + '" filter="' + filter + '"><p:cBhvr><p:cTn ' +
+            attrs() + ' dur="' + durationMs + '"' + ease + '/>' + dest + '</p:cBhvr></p:animEffect>' : '') +
+            (float ? shiftXml('ppt_y', '#ppt_y' + (direction === 'top' ? '-' : '+') + FLOAT_DISTANCE, '#ppt_y',
+                durationMs, dest, attrs, ease + ' fill="hold"') : '');
+        return par(preset, condition(delayMs), exit ? animation + visibility : visibility + animation);
     }
 
     const clicks = [];
@@ -273,7 +336,7 @@ function timingXml(animations = [], xml, label, mediaMeta = new Map()) {
         const stage = stages.at(-1);
         stage.items.push(item);
         const effDur = item.durationMs ?? resolveMediaInfo(names.get(escapeXml(item.target)), item.target)?.durationMs ?? 0;
-        stage.duration = Math.max(stage.duration, effDur);
+        stage.duration = Math.max(stage.duration, (item.delayMs ?? 0) + effDur);
     }
 
     const groups = clicks.map(({ wait, stages }) => par(attrs() + ' fill="hold"', condition(wait),
@@ -350,7 +413,7 @@ function rewritePresetTiming(presetDef, body, durationMs) {
     });
 }
 
-function presetXml(presetDef, id, start, durationMs, attrs) {
+function presetXml(presetDef, id, start, durationMs, attrs, delayMs = 0) {
     const extraOuter = Object.entries(presetDef.outerAttrs || {})
         .map(([k, v]) => ` ${k}="${v}"`).join('');
     const header = attrs() +
@@ -363,10 +426,18 @@ function presetXml(presetDef, id, start, durationMs, attrs) {
     const body = timed
         .replaceAll('{{SPID}}', () => id)
         .replaceAll('id="{{ID}}"', () => attrs());
-    return '<p:par><p:cTn ' + header + '>' + condition(0) + body + '</p:cTn></p:par>';
+    return '<p:par><p:cTn ' + header + '>' + condition(delayMs) + body + '</p:cTn></p:par>';
 }
 
-function flyXml(subtype, exit, durationMs, dest, attrs) {
+function shiftXml(axis, from, to, durationMs, dest, attrs, timing, additive = '') {
+    const keyframe = (time, value) => '<p:tav tm="' + time + '"><p:val><p:strVal val="' +
+        value + '"/></p:val></p:tav>';
+    return '<p:anim calcmode="lin" valueType="num"><p:cBhvr' + additive + '><p:cTn ' + attrs() + ' dur="' + durationMs + '"' +
+        timing + '/>' + dest + '<p:attrNameLst><p:attrName>' + axis + '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst>' +
+        keyframe(0, from) + keyframe(100000, to) + '</p:tavLst></p:anim>';
+}
+
+function flyXml(subtype, exit, durationMs, dest, attrs, ease) {
     // PowerPoint uses original shape values for entry (#ppt_*), and current values for exit.
     const prefix = exit ? '' : '#';
     const x = prefix + 'ppt_x';
@@ -377,14 +448,9 @@ function flyXml(subtype, exit, durationMs, dest, attrs) {
         subtype & flyDirections.right ? '1+' + halfWidth : x;
     const outsideY = subtype & flyDirections.top ? '0-' + halfHeight :
         subtype & flyDirections.bottom ? '1+' + halfHeight : y;
-    const keyframe = (time, value) => '<p:tav tm="' + time + '"><p:val><p:strVal val="' +
-        value + '"/></p:val></p:tav>';
     return [['ppt_x', x, outsideX], ['ppt_y', y, outsideY]].map(([axis, inside, outside]) =>
-        '<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn ' +
-        attrs() + ' dur="' + durationMs + '"' + (exit ? '' : ' fill="hold"') + '/>' + dest +
-        '<p:attrNameLst><p:attrName>' + axis + '</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst>' +
-        keyframe(0, exit ? inside : outside) + keyframe(100000, exit ? outside : inside) +
-        '</p:tavLst></p:anim>').join('');
+        shiftXml(axis, exit ? inside : outside, exit ? outside : inside, durationMs, dest, attrs,
+            ease + (exit ? '' : ' fill="hold"'), ' additive="base"')).join('');
 }
 
 function applyMotion(xml, page, label, mediaMeta = new Map()) {
