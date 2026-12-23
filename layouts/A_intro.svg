@@ -6,7 +6,7 @@
   <rect width="1920" height="1080" fill="#FFFFFF"/>
 
   <!-- 左欄：頁面標題 10 字內 → 一句話說明 18 字內 → 3 個重點各 16 字內 -->
-  <text x="160" y="300" font-size="72" font-weight="bold" fill="#0F172A">主題名稱</text>
+  <text data-pptx-title="true" x="160" y="300" font-size="72" font-weight="bold" fill="#0F172A">主題名稱</text>
   <text x="160" y="380" font-size="36" fill="#475569">一句話說明這是什麼</text>
   <circle cx="172" cy="488" r="8" fill="#2563EB"/>
   <text x="200" y="500" font-size="36" fill="#0F172A">第一個重點</text>

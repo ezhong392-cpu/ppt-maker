@@ -2767,6 +2767,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                         vertical
                     },
                     textRuns,
+                    isTitle: node.getAttribute('data-pptx-title') === 'true',
                     groupId,
                     sourceId
                 });
@@ -2919,6 +2920,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
             anchorLinks,
             invalidAnchors,
             conflictingLinks,
+            hasTitleMark: !!svg.querySelector('[data-pptx-title="true"]'),
             invalidConnectorTag: svg.querySelector('[data-pptx-from]:not(line), [data-pptx-to]:not(line)')?.localName
         };
     }, { ...layout, defaultFontStack: DEFAULT_FONT_STACK, revealIds: options.revealIds || [], ghostIds: options.ghostIds || [],
@@ -2974,6 +2976,13 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
         const [outer, inner] = parsedData.motionConflicts[0];
         throw new Error(`${svgPath}: 群組 ${outer} 已經整組一起動，裡面的 ${inner} 不能再單獨當動畫對象或觸發物件。請只指名其中一個，或把 ${inner} 移出群組。`);
     }
+    const title = parsedData.elements.find(elem => elem.isTitle);
+    if (title?.motionGroup) {
+        throw new Error(`${svgPath}: 標題不能放在整組一起動的群組 ${title.motionGroup} 裡（PowerPoint 的群組不能包含標題）。請把標題的 <text> 移到群組外、給它自己的 id，並在 show.json 讓它和群組同時開始。`);
+    }
+    if (parsedData.hasTitleMark && !title) {
+        console.warn(`  [SVG Engine] ⚠️ ${path.basename(svgPath)}: 標了 data-pptx-title 的文字是空白、被隱藏，或在原生物件的預覽圖裡，這頁不會有標題`);
+    }
     if (parsedData.invalidConnectorTag) {
         throw new Error(`${svgPath}: 連接線屬性只能用在 <line>，目前用在 <${parsedData.invalidConnectorTag}>。`);
     }
@@ -3006,6 +3015,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
     const specialObjects = [];
     const targetNames = new Map();
     const connectors = [];
+    let titleObject = null;
     let pathCount = startPathCount;
     let shapeCount = 0;
     const projectPath = path.dirname(path.dirname(svgPath));
@@ -3240,6 +3250,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
                 slide.addText(textInfo.content, textOpts);
             }
             shapeOpts.objectName = textObjectName;
+            if (elem === title) titleObject = textObjectName;
             shapeCount++;
         }
         
@@ -3406,7 +3417,7 @@ async function convertSvgToSlide(slide, pres, svgPath, layout, slideLayout, brow
     // <a href> 的連結只留給真的編譯出物件的圖形（隱藏、空白的會被略過）
     const compiledIds = new Set(objectNames.values());
     const anchorLinks = (parsedData.anchorLinks || []).filter(link => compiledIds.has(link.id));
-    return { replacements, objectNames, motionGroups, objectKinds, specialObjects, connections, placeholders, masterPreview: parsedData.masterPreview,
+    return { replacements, objectNames, motionGroups, objectKinds, specialObjects, connections, placeholders, titleObject, masterPreview: parsedData.masterPreview,
         anchorLinks, shapeCount, nextPathCount: pathCount };
 }
 

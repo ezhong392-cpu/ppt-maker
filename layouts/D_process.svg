@@ -2,7 +2,7 @@
   <!-- [D] 流程 / 步驟骨架：4 步水平排列。3 步時節點 x 改 460 / 960 / 1460，連接線 x1=460 x2=1460 -->
   <rect width="1920" height="1080" fill="#FFFFFF"/>
   <!-- 頁面標題 10 字內、副標 30 字內 -->
-  <text x="160" y="200" font-size="72" font-weight="bold" fill="#0F172A">頁面標題</text>
+  <text data-pptx-title="true" x="160" y="200" font-size="72" font-weight="bold" fill="#0F172A">頁面標題</text>
   <text x="160" y="270" font-size="36" fill="#475569">一句話說明這個流程的目的</text>
 
   <!-- 連接線 -->

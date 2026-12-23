@@ -2,7 +2,7 @@
   <!-- [E] 概覽 / 目錄骨架：左側 1 個主項目 + 右側 2x2 小項目，不加卡片，靠序號、字級與細線分組。項目少於 5 個時刪掉多餘的小項目 -->
   <rect width="1920" height="1080" fill="#FFFFFF"/>
   <!-- 頁面標題（72px）：10 字內 -->
-  <text x="160" y="200" font-size="72" font-weight="bold" fill="#0F172A">頁面標題</text>
+  <text data-pptx-title="true" x="160" y="200" font-size="72" font-weight="bold" fill="#0F172A">頁面標題</text>
   <!-- 副標（36px）：30 字內 -->
   <text x="160" y="270" font-size="36" fill="#475569">一句話總結這一頁的重點</text>
 

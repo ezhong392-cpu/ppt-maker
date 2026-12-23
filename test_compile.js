@@ -569,6 +569,7 @@ async function main() {
     // ─── 原生動畫預設目錄全量回歸（198 個一般預設 + 10 個專用預設與 3D／墨跡／媒體目標）───
     await testPresetCatalog(engine);
     await testMotionGroups(engine);
+    await testSlideTitles(engine);
     await testSpecialNativeMotion(engine);
 
     console.log('🎉 所有編譯回歸測試順利通過！');
@@ -932,6 +933,61 @@ async function testMotionGroups(engine) {
     writeShow({ links: { slide_1: { 'card&1': { url: 'https://example.com' } } } });
     await assert.rejects(compile(), /一般 <g> 群組不支援連結/);
     console.log('✓ 整組動畫（卡片、巢狀圖示、文字、旋轉、隱藏群組、觸發與衝突防呆）');
+}
+
+// data-pptx-title="true"：那段文字變成 PowerPoint 的標題，母片的標題樣式不能影響外觀。
+async function testSlideTitles(engine) {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-titles-'));
+    fs.mkdirSync(path.join(project, 'slides'));
+    const slide = (n, body) => fs.writeFileSync(path.join(project, 'slides', `slide_${n}.svg`), `${SVG_HEAD}${body}</svg>`, 'utf8');
+    const show = config => fs.writeFileSync(path.join(project, 'show.json'), JSON.stringify(config), 'utf8');
+    const compile = () => engine.compileProject(project, 'titles.pptx', { screenshot: false });
+    const mark = 'data-pptx-title="true"';
+    const other = '<text x="160" y="700" font-size="200" fill="#111111">9,900</text>';
+    slide(1, `<text ${mark} id="headline" x="160" y="200" font-size="72" fill="#111111">單行標題</text>${other}`);
+    slide(2, `<defs><linearGradient id="g"><stop offset="0" stop-color="#111111"/><stop offset="1" stop-color="#EEEEEE"/></linearGradient></defs>
+        <text ${mark} font-size="72" font-weight="bold" fill="url(#g)"><tspan x="160" y="200">第一行</tspan><tspan x="160" y="320">第二行</tspan></text>`);
+    slide(3, other);
+    show({ animations: { slide_1: [{ target: 'headline', effect: 'fadeIn' }] } });
+    const zip = await JSZip.loadAsync(fs.readFileSync(await compile()));
+    const xmls = await Promise.all([1, 2, 3].map(n => zip.file(`ppt/slides/slide${n}.xml`).async('string')));
+    assert.deepStrictEqual(xmls.map(xml => (xml.match(/<p:ph type="title"\/>/g) || []).length), [1, 1, 0], '標了的頁面各有一個標題，沒標的不猜');
+    const [single, double] = xmls.map(xml => xml.match(/<p:sp>(?:(?!<\/p:sp>)[^])*?<\/p:sp>/g).find(shape => shape.includes('type="title"')));
+    assert.ok(single.includes('name="headline"') && single.includes('<a:t>單行標題</a:t>'), '標題是標記的那段文字，不是最大的字');
+    assert.ok(xmls[0].split('<p:timing>')[1].includes(`spid="${/<p:cNvPr id="(\d+)"/.exec(single)[1]}"`), '標題照樣可以有動畫');
+    assert.ok(double.includes('<a:gradFill') && double.includes('第一行') && double.includes('第二行'), '漸層與多行標題留在同一個文字框');
+    const spacing = '<a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft><a:buNone/>';
+    assert.ok(single.includes(`<a:lnSpc><a:spcPct val="100000"/></a:lnSpc>${spacing}`), '沒有行距時寫明單行行距，不繼承母片');
+    assert.strictEqual((double.match(new RegExp(`<a:lnSpc><a:spcPts val="\\d+"/></a:lnSpc>${spacing}`, 'g')) || []).length, 2, '多行標題保留設計稿的行距');
+    assert.ok(/<a:rPr [^>]*\bb="0"[^>]*\bcap="none"/.test(single) && /<a:rPr [^>]*\bb="1"/.test(double), '字元樣式寫明，粗體照設計稿');
+    for (const rPr of (single + double).match(/<a:rPr [^>]*>/g)) {
+        const names = Array.from(rPr.matchAll(/\s([\w:]+)=/g), m => m[1]);
+        assert.strictEqual(new Set(names).size, names.length, `屬性不可重複：${rPr}`);
+    }
+
+    const lint = await engine.lintProject(project);
+    assert.deepStrictEqual(lint.map(page => page.warnings.some(w => w.includes('沒有標明標題'))), [false, false, true], '只提醒漏標的頁面');
+
+    for (const [body, message] of [
+        [`<g ${mark}>${other}</g>`, /只能標在 <text> 上，目前標在 <g>/],
+        [`<text data-pptx-title="航線" x="160" y="200" font-size="72">航線</text>`, /須寫成 data-pptx-title="true"/],
+        [`<text ${mark} x="160" y="200" font-size="72">一</text><text ${mark} x="160" y="400" font-size="72">二</text>`, /只能有一個標題，目前標了 2 個/],
+        [`<text ${mark} x="160" y="200" font-size="72">一</text><text data-pptx-placeholder="title" x="160" y="400" font-size="72">二</text>`, /已有 data-pptx-placeholder="title"/]
+    ]) {
+        slide(3, body);
+        await assert.rejects(compile(), message);
+    }
+    slide(3, `<!-- <text ${mark}>註解不算</text> --><g id="block"><text ${mark} x="160" y="200" font-size="72">群組裡的標題</text>${other}</g>`);
+    show({ animations: { slide_3: [{ target: 'block', effect: 'fadeIn' }] } });
+    await assert.rejects(compile(), /標題不能放在整組一起動的群組 block 裡/);
+
+    show({});
+    fs.writeFileSync(path.join(project, 'master.json'), JSON.stringify({
+        layouts: { page: { name: '內容頁', type: 'content', title: { box: [160, 100, 1400, 140], fontSize: 40 } } }, slides: { slide_1: 'page' }
+    }), 'utf8');
+    await assert.rejects(compile(), /版面已有標題預留位置，請把 data-pptx-title="true" 換成 data-pptx-placeholder="title"/);
+    fs.rmSync(project, { recursive: true, force: true });
+    console.log('✓ 投影片標題（單行、多行、漸層、動畫、漏標提醒與誤用防呆）');
 }
 
 async function testSpecialNativeMotion(engine) {

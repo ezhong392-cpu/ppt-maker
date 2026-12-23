@@ -301,6 +301,31 @@ function applyEffect(xml, effectXml) {
     });
 }
 
+/**
+ * 把標題文字框變成 PowerPoint 認得的標題（大綱、跳頁清單、自訂放映與螢幕報讀都讀它）。
+ * 標題會繼承母片的標題樣式，所以沒寫明的段距、字元樣式與自動縮放都補上預設值，外觀才和一般文字框一樣。
+ */
+function markTitle(xml, objectName) {
+    let found = false;
+    const result = xml.replace(/<p:sp>(?:(?!<\/p:sp>)[\s\S])*?<\/p:sp>/g, shape => {
+        if (found || !shape.includes(`name="${objectName}"`)) return shape;
+        found = true;
+        return shape
+            .replace(/<p:cNvSpPr\b[^>]*?(?:\/>|>[\s\S]*?<\/p:cNvSpPr>)/, '<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>')
+            .replace(/<p:nvPr>\s*<\/p:nvPr>|<p:nvPr\/>/, '<p:nvPr><p:ph type="title"/></p:nvPr>')
+            .replace(/(<a:bodyPr\b[^>]*>)\s*(<\/a:bodyPr>)/, '$1<a:noAutofit/>$2')
+            .replace(/(<a:pPr\b[^>]*[^>\/]>)(<a:lnSpc>[\s\S]*?<\/a:lnSpc>)?/g, (match, open, spacing) => open +
+                (spacing || '<a:lnSpc><a:spcPct val="100000"/></a:lnSpc>') +
+                '<a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft>')
+            .replace(/<a:rPr\b([^>]*?)(\/?)>/g, (match, attrs, end) => '<a:rPr' + attrs + Object
+                .entries({ b: 0, i: 0, u: 'none', strike: 'noStrike', cap: 'none', spc: 0, baseline: 0 })
+                .filter(([name]) => !new RegExp(`\\s${name}=`).test(attrs))
+                .map(([name, value]) => ` ${name}="${value}"`).join('') + end + '>');
+    });
+    if (!found) throw new Error(`PPTX 缺少標題文字框：${objectName}`);
+    return result;
+}
+
 async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(), master = null, show = null) {
     if (!fs.existsSync(pptxPath)) {
         throw new Error(`PPTX file not found: ${pptxPath}`);
@@ -424,6 +449,7 @@ async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(),
 
         const objects = slideObjects.get(slideFile);
         if (objects) {
+            if (objects.titleObject) xmlContent = markTitle(xmlContent, objects.titleObject);
             if (objects.motionGroups?.size) xmlContent = wrapMotionGroups(xmlContent, objects.motionGroups);
             xmlContent = applyObjectNamesAndConnections(xmlContent, objects);
             slideModified = true;

@@ -435,7 +435,8 @@ node engine.js --compile "<專案絕對路徑>"
 | 講義版型 | Handout Master part | 依需求 | 在列印預覽檢查講義排列與頁首頁尾 |
 | 章節、隱藏投影片、自訂放映 | Office `p14:sectionLst`、`p:sld/@show`、`p:custShowLst` | 已接入 | 編輯檢視能整理章節。放映時依指定順序與頁面子集播放 |
 | 傳統及現代留言 | Comments／Authors parts，或 MS-PPTX 現代留言擴充 | 依需求 | 留言出現在指定頁或物件。現代模式再驗證回覆和解析狀態 |
-| 無障礙 | 標題預留位置、物件替代文字（如 `p:cNvPr/@descr`）、裝飾標記與閱讀順序 | 第一批 | 用「檢查協助工具」及閱讀順序窗格核對，再以螢幕閱讀器抽測。確認順序調整後的圖層也符合設計 |
+| 投影片標題 | `p:ph type="title"` | 已接入，用法見 [SVG Safe Subset](SVG_SAFE_SUBSET.md#2-允許的樣式屬性) 的「投影片標題」 | 大綱模式與自訂放映的頁面清單顯示每頁標題，外觀與設計稿一致 |
+| 無障礙 | 物件替代文字（如 `p:cNvPr/@descr`）、裝飾標記與閱讀順序 | 第一批 | 用「檢查協助工具」及閱讀順序窗格核對，再以螢幕閱讀器抽測。確認順序調整後的圖層也符合設計 |
 | 內嵌字型 | `p:embeddedFontLst`、字型 parts 及關聯 | 依需求 | 在未安裝該字型的目標環境驗證中英文字、粗斜體和重新編輯。依字型授權選擇嵌入方式 |
 | 文件屬性與自訂資料 | Core、Extended、Custom Properties；Custom XML parts 或 tags | 依需求 | 在檔案資訊確認標題等欄位，並測試自訂資料儲存重開後可讀取 |
 

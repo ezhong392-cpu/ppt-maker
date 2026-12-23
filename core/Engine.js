@@ -295,6 +295,9 @@ class Engine {
                 if (!customLayout && (res.placeholders?.size || res.masterPreview)) {
                     throw new Error(`${svgPath}: 請先在 master.json 的 slides 指定版面，才能使用母片標記。`);
                 }
+                if (customLayout?.title && res.titleObject) {
+                    throw new Error(`${svgPath}: 這頁套用的版面已有標題預留位置，請把 data-pptx-title="true" 換成 data-pptx-placeholder="title"。`);
+                }
                 if (customLayout) {
                     for (const [role, paragraphs] of res.placeholders) {
                         if (!customLayout[role]) throw new Error(`${svgPath}: 版面缺少 ${role} 預留位置。`);
@@ -320,7 +323,7 @@ class Engine {
                 }
                 verifyShowObjects(show, stem, res.objectNames, res.objectKinds, res.motionGroups);
                 Object.assign(replacements, res.replacements);
-                if (res.objectNames?.size || res.motionGroups?.size || res.connections?.length || res.specialObjects?.length) {
+                if (res.objectNames?.size || res.motionGroups?.size || res.connections?.length || res.specialObjects?.length || res.titleObject) {
                     slideObjects.set(`ppt/slides/slide${i + 1}.xml`, res);
                 }
                 pathCount = res.nextPathCount;

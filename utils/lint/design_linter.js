@@ -3,7 +3,7 @@
  * 職責：用瀏覽器實際渲染 slide SVG，找出排版錯誤，並比對 wireframe_0 的規格。
  *
  * - 錯誤（必須修）：文字超出投影片、文字互相重疊、文字超出所在卡片、字級小於 24px
- * - 警告：同一頁太多包著文字的方塊（方塊病）；使用 wireframe_0 色票以外的顏色、字級不在字體階層內；
+ * - 警告：沒有標明標題；同一頁太多包著文字的方塊（方塊病）；使用 wireframe_0 色票以外的顏色、字級不在字體階層內；
  *   文字的 AI 味（流行語、對岸用語、半形標點、只有致謝的結尾頁…，見 wording_linter.js）
  * - 元素或其祖先加上 data-lint-ignore 屬性時略過檢查
  */
@@ -103,7 +103,8 @@ async function collect(page, svgPath) {
                 }
             }
         });
-        return { W, H, texts, rects, colors, stopColors };
+        const hasTitle = !!svg.querySelector('[data-pptx-title="true"], [data-pptx-placeholder="title"]');
+        return { W, H, texts, rects, colors, stopColors, hasTitle };
     });
 }
 
@@ -161,6 +162,9 @@ function lintSlide(data, spec) {
         }
     }
 
+    if (data.texts.length && !data.hasTitle) {
+        warnings.push('沒有標明標題：在標題的 <text> 加上 data-pptx-title="true"，PowerPoint 的大綱與跳頁清單才看得到頁名');
+    }
     if (cards.size > MAX_CARDS) {
         warnings.push(`這頁有 ${cards.size} 個包著文字的方塊（方塊病）：改用留白、對齊、序號或分隔線分組，見 DESIGN_GUIDE「不要方塊病」；使用者指定要卡片風格時可忽略`);
     }

@@ -64,6 +64,9 @@ function validateSVG(svgContent, filePath = 'SVG') {
         throw new Error(`[SVG Safe Subset Violation] 檔案 ${fileName} 包含禁止語法: ${[...new Set(errors)].join('；')}。請依循 docs/SVG_SAFE_SUBSET.md 規範重構為純幾何形狀。`);
     }
 
+    const titleIssue = titleMarkIssue(svgContent);
+    if (titleIssue) throw new Error(`${fileName}: ${titleIssue}`);
+
     const warnings = KNOWN_LIMITS.filter(item => item.regex.test(svgContent))
         .map(item => `${fileName}: ${item.message}`);
     if (/<text\b[^>]*\bfilter\s*[=:]/i.test(svgContent)) {
@@ -88,6 +91,24 @@ function validateSVG(svgContent, filePath = 'SVG') {
             + '預覽裡起點箭頭會朝線內，PowerPoint 的線頭只能朝外；要雙向箭頭請改成 orient="auto-start-reverse"');
     }
     return warnings;
+}
+
+/** 標題標記 data-pptx-title="true" 的用法問題；PowerPoint 每頁只認一個標題 */
+function titleMarkIssue(svgContent) {
+    const marks = [...svgContent.replace(/<!--[\s\S]*?-->/g, '')
+        .matchAll(/<([\w:.-]+)\b[^>]*?\sdata-pptx-(title|placeholder)\s*=\s*["']([^"']*)["']/gi)]
+        .map(([, tag, kind, value]) => ({ tag, kind, value }));
+    const titles = marks.filter(mark => mark.kind === 'title');
+    const wrongTag = titles.find(mark => mark.tag !== 'text');
+    if (wrongTag) return `data-pptx-title 只能標在 <text> 上，目前標在 <${wrongTag.tag}>。`;
+    if (titles.some(mark => mark.value !== 'true')) return '標題標記須寫成 data-pptx-title="true"；頁名直接取自那段文字，不用另外填。';
+    if (titles.length && marks.some(mark => mark.kind === 'placeholder' && mark.value === 'title')) {
+        return '這頁已有 data-pptx-placeholder="title"，不能再標 data-pptx-title。';
+    }
+    if (titles.length > 1) {
+        return `一頁只能有一個標題，目前標了 ${titles.length} 個。標題有好幾行時，合成一個 <text> 用 <tspan x y> 換行，或只標最能代表這頁的那一段。`;
+    }
+    return null;
 }
 
 /**

@@ -61,6 +61,11 @@
 - **物件識別與原生連接線**：可編譯元素的 `id` 會成為 PowerPoint 物件名稱。在頂層 `<line>` 可加 `data-pptx-from` 和 `data-pptx-to` 固定兩端。支援範圍與範例見[物件識別與原生連接線](PPTX_ADVANCED_FEATURES.md#物件識別與原生連接線)。
 - **放映連結**：用可編譯 SVG 物件的 `id` 在專案 `show.json` 設定點擊動作。範例見[放映導覽與自訂放映](PPTX_ADVANCED_FEATURES.md#放映導覽與自訂放映)。
 - **原生表格與圖表**：以頂層 `<g data-pptx-native="table|column|line">` 標記資料物件，內含一個 `<metadata>` 資料節點及 SVG 預覽圖元。格式見[原生表格與可編輯資料的圖表](PPTX_ADVANCED_FEATURES.md#原生表格與可編輯資料的圖表)。
+- **投影片標題**：每頁在標題的 `<text>` 加上 `data-pptx-title="true"`。編譯後畫面不變，但 PowerPoint 的大綱模式、放映時的跳頁清單、自訂放映的挑頁清單和螢幕報讀軟體都會讀到這頁的標題。
+  - 一頁一個，只能標在 `<text>`。標題有好幾行時，合成一個 `<text>`，用 `<tspan x="…" y="…">` 換行；必須拆開畫的話，標最能代表這頁的那一段。
+  - 標的是「這頁在講什麼」，不一定是最大的字：數字很大的頁面，標題仍是上面那句話。沒有另寫標題的頁面，標最主要的那句。
+  - 標題可以有自己的動畫，但不能放進整組一起動的 `<g>`，PowerPoint 的群組不能包含標題。
+  - 套用 `master.json` 版面的頁面改用下面的 `data-pptx-placeholder="title"`，兩者擇一。
 - **母片版面**：在使用 `master.json` 版面的 SVG 上，頂層 `<text>` 可標記 `data-pptx-placeholder="title"` 或 `"body"`。內文可用純文字 `<tspan data-pptx-level="2">` 等標記分段及層級。Logo、頁尾及項目符號等母片預覽圖元可加 `data-pptx-master-preview`。格式見[投影片母片與具名版面](PPTX_ADVANCED_FEATURES.md#投影片母片與具名版面)與[中英主題字型與段落樣式](PPTX_ADVANCED_FEATURES.md#中英主題字型與段落樣式)。
 - **描邊漸層**：`stroke="url(#漸層ID)"`，線性與放射漸層皆可。
 - **文字樣式**：`font-family`, `font-size`, `font-weight="bold"` 或 `normal`, `letter-spacing`, `text-anchor`, 文字的 `stroke`（填色加描邊是 PowerPoint 的文字外框；`paint-order="stroke"` 的光暈描邊會被略過，因為 PowerPoint 的外框會蓋住字）, `textLength`（單行文字換成字距；`lengthAdjust="spacingAndGlyphs"` 壓窄時改成縮小字級）, `writing-mode="vertical-rl"`（直書，編譯後是 PowerPoint 的東亞直書文字框：中文直立、英數轉 90°；`<tspan x="…">` 換到左邊一欄）。

@@ -2,7 +2,7 @@
   <!-- [B] 重點 / 技巧骨架：3 欄並排，不加卡片，欄與欄用細直線分開。2 欄時文字 x 改 160 / 1010，分隔線 x 改 960 -->
   <rect width="1920" height="1080" fill="#FFFFFF"/>
   <!-- 頁面標題 10 字內、副標 30 字內 -->
-  <text x="160" y="200" font-size="72" font-weight="bold" fill="#0F172A">頁面標題</text>
+  <text data-pptx-title="true" x="160" y="200" font-size="72" font-weight="bold" fill="#0F172A">頁面標題</text>
   <text x="160" y="270" font-size="36" fill="#475569">一句話總結這三個重點</text>
 
   <!-- 欄與欄之間的細分隔線 -->

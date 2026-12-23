@@ -19,7 +19,7 @@
 
   <!-- 右側：解法。標題比左側大一級（72px），8 字內；項目各 18 字內、最多 3 項 -->
   <text x="1000" y="240" font-family="Arial" font-size="24" font-weight="bold" fill="#2563EB">AFTER</text>
-  <text x="1000" y="350" font-size="72" font-weight="bold" fill="#0F172A">解決方案</text>
+  <text data-pptx-title="true" x="1000" y="350" font-size="72" font-weight="bold" fill="#0F172A">解決方案</text>
   <rect x="1000" y="440" width="8" height="40" rx="4" fill="#2563EB"/>
   <text x="1036" y="472" font-size="36" fill="#0F172A">第一個改善</text>
   <rect x="1000" y="530" width="8" height="40" rx="4" fill="#2563EB"/>
