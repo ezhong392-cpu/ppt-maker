@@ -17,6 +17,7 @@ const { settleAnimations } = require('../utils/svg/settle_animations');
 const PptxHealthChecker = require('../utils/pptx/pptx_health_checker');
 const PptxAutoPatcher = require('../utils/pptx/pptx_auto_patcher');
 const { lintSlides } = require('../utils/lint/design_linter');
+const { previewMotion, clearMotionFiles } = require('../utils/pptx/motion_preview');
 
 function readSpeakerNotes(svgPath) {
     const notesPath = path.join(path.dirname(svgPath), '..', 'notes', `${path.parse(svgPath).name}.txt`);
@@ -380,6 +381,7 @@ class Engine {
             // 清掉上一次的截圖，避免頁數變少時留下過期的頁面
             fs.readdirSync(auditsDir).filter(f => /^slide_\d+\.png$/i.test(f)).forEach(f => fs.rmSync(path.join(auditsDir, f)));
         }
+        clearMotionFiles(auditsDir);
         if (process.platform === 'win32') {
             try {
                 return await this.screenshotPptx(pptxPath, auditsDir);
@@ -395,6 +397,25 @@ class Engine {
             console.warn(`⚠️ 審查截圖已略過：需要 Windows + PowerPoint，或安裝 LibreOffice 與 Poppler（pdftoppm）。${loErr.message}；可用 --preview 檢視設計稿`);
             return [];
         }
+    }
+
+    /**
+     * 動畫檢查：用 PowerPoint 播放編譯好的簡報，產出 outputs/audits/motion_preview.mp4 與逐頁拼圖 motion_slide_n.png
+     * @returns {Promise<{video: string, sheets: string[], warnings: string[]}|null>} 簡報沒有動畫時回傳 null
+     */
+    async previewMotion(projectPath, outputFileName = 'presentation.pptx') {
+        await this.init(projectPath);
+        const slideSvgs = this.findSlideSvgs(this.projectPath);
+        const show = slideSvgs.length ? readShowConfig(this.projectPath, slideSvgs) : null;
+        if (![...(show?.motion.values() || [])].some(page => page.animations?.length || page.transition?.type === 'morph')) return null;
+        if (process.platform !== 'win32') throw new Error('動畫檢查需要 Windows 與 PowerPoint');
+        const pptxPath = path.join(this.outputPath, outputFileName);
+        if (!fs.existsSync(pptxPath)) throw new Error(`找不到 ${pptxPath}，請先執行 --compile`);
+        const compiledAt = fs.statSync(pptxPath).mtimeMs;
+        if ([...slideSvgs, show.file].some(file => fs.statSync(file).mtimeMs > compiledAt)) {
+            throw new Error('設計稿或 show.json 在編譯之後改過，請先重新執行 --compile');
+        }
+        return previewMotion(pptxPath, show, path.join(this.outputPath, 'audits'));
     }
 
     /**

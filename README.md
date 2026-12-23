@@ -89,6 +89,7 @@ PPT-Maker 讓 AI 先在 1920×1080 的 SVG 畫布上設計每一頁。確認預�
 | `node engine.js --preview <專案路徑>` | 把線框稿和設計稿畫成預覽圖，並執行設計檢查 |
 | `node engine.js --lint <專案路徑>` | 只執行設計檢查 |
 | `node engine.js --compile <專案路徑>` | 編譯成 `outputs/presentation.pptx` |
+| `node engine.js --motion-preview <專案路徑>` | 用 PowerPoint 播放動畫並按下按鈕，產出影片與逐頁連續畫面供檢查（僅 Windows＋PowerPoint） |
 | `node engine.js --analyze-template <專案路徑>` | 讀取 `templates/` 的範本，產生色票和字型規格 |
 | `node engine.js --add-slide <專案路徑> <版面代號> [頁碼]` | 從內建的 7 種參考版面複製一頁骨架 |
 | `node engine.js --list-user-images <專案路徑>` | 列出 `user_images/` 裡可用的照片 |

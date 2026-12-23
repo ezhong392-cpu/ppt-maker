@@ -7,6 +7,7 @@
  *   node engine.js --lint [projectPath]
  *   node engine.js --add-slide [projectPath] [layout] [pageNumber]
  *   node engine.js --compile [projectPath] [outputFileName]
+ *   node engine.js --motion-preview [projectPath] [outputFileName]
  *   node engine.js --analyze-template [projectPath]
  *   node engine.js --screenshot-template [projectPath]
  *   node engine.js --list-user-images [projectPath]
@@ -38,6 +39,7 @@ if (require.main === module) {
         console.log('  node engine.js --lint [projectPath]');
         console.log('  node engine.js --add-slide [projectPath] [layout] [pageNumber]');
         console.log('  node engine.js --compile [projectPath] [outputFileName]');
+        console.log('  node engine.js --motion-preview [projectPath] [outputFileName]');
         console.log('  node engine.js --analyze-template [projectPath]');
         console.log('  node engine.js --screenshot-template [projectPath]');
         console.log('  node engine.js --list-user-images [projectPath]');
@@ -103,6 +105,18 @@ if (require.main === module) {
                 const projectPath = path.resolve(target);
                 const outPath = await _engine.compileProject(projectPath, outName);
                 console.log(`\n🎉 編譯完成！輸出檔案：${outPath}`);
+
+            } else if (cmd === '--motion-preview') {
+                console.log('🎬 正在用 PowerPoint 播放並檢查動畫，過程中請不要操作 PowerPoint...');
+                const result = await _engine.previewMotion(path.resolve(target), outName);
+                if (!result) {
+                    console.log('ℹ️ 這份簡報沒有動畫，不用檢查');
+                } else {
+                    result.warnings.forEach(w => console.warn(`⚠️ ${w}`));
+                    console.log(`🎬 動畫檢查圖共 ${result.sheets.length} 張，請逐張打開看：`);
+                    result.sheets.forEach(f => console.log(`  - ${f}`));
+                    console.log(`   完整影片：${result.video}`);
+                }
 
             } else if (cmd === '--xml-health-check') {
                 const projectPath = path.resolve(target);

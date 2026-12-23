@@ -62,7 +62,9 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
 └── outputs/
     ├── previews/           ← [Step 1、2] 設計稿預覽圖
     ├── presentation.pptx   ← [Step 3] 100% 原生可編輯 PPTX
-    └── audits/slide_1.png  ← [Step 3] PPTX 成品截圖（PowerPoint，沒有時用 LibreOffice），與 previews/ 對照找轉換走樣
+    └── audits/
+        ├── slide_1.png        ← [Step 3] PPTX 成品截圖（PowerPoint，沒有時用 LibreOffice），與 previews/ 對照找轉換走樣
+        └── motion_slide_1.png ← （有動畫才有）動畫的連續畫面，照 docs/MOTION_GUIDE.md「檢查動畫」逐張看
 ```
 
 - **範本分析指令**（選用，使用者有提供範本時）：
@@ -85,6 +87,10 @@ description: 簡報生成引擎，將大綱確認後的 SVG 設計稿無損編�
 - **編譯指令**：
   ```bash
   node engine.js --compile "<專案絕對路徑>"
+  ```
+- **動畫檢查指令**（簡報有動畫時，編譯後執行；需要 Windows 與 PowerPoint）：
+  ```bash
+  node engine.js --motion-preview "<專案絕對路徑>"
   ```
 
 ---

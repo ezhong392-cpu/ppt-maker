@@ -78,6 +78,10 @@
 3. 有審查截圖時，逐頁把 `outputs/audits/slide_n.png`（PPTX 成品）和 `outputs/previews/slide_n.png`（設計稿）對照，找出轉換後才出現的走樣：漸層色帶、放射漸層偏移、文字換行或位置跑掉、圖形消失。有走樣就回頭修改 `slides/slide_n.svg` 並重新編譯。
    - 截圖由 LibreOffice 產出時（編譯訊息會提示），它的渲染和 PowerPoint 不完全相同：漸層描邊、漸層文字、空心字可能顯示成實色。對照時以位置、換行、圖形有沒有消失為主，這幾種效果不必因為截圖而修改，並提醒使用者在 PowerPoint 打開確認。
    - 沒有審查截圖時跳過這一步，並告訴使用者成品要自己打開 PPTX 檢查。
+4. 有動畫或 Morph 轉場的簡報，編譯完接著檢查動畫，照 `docs/MOTION_GUIDE.md`「檢查動畫」逐張看圖，有問題修好再重跑：
+   ```bash
+   node engine.js --motion-preview "<專案絕對路徑>"
+   ```
 
 ---
 

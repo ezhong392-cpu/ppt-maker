@@ -89,6 +89,7 @@ The AI normally runs these for you, but you can run them yourself:
 | `node engine.js --preview <project>` | Renders wireframes and slides to preview images and runs the design checks |
 | `node engine.js --lint <project>` | Runs the design checks only |
 | `node engine.js --compile <project>` | Compiles to `outputs/presentation.pptx` |
+| `node engine.js --motion-preview <project>` | Plays the animations and presses the buttons in PowerPoint, then saves a video and frame-by-frame sheets for review (Windows with PowerPoint only) |
 | `node engine.js --analyze-template <project>` | Reads the template in `templates/` and generates the palette and font spec |
 | `node engine.js --add-slide <project> <layout> [page]` | Copies a slide skeleton from one of the 7 built-in reference layouts |
 | `node engine.js --list-user-images <project>` | Lists the photos available in `user_images/` |

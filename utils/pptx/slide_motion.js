@@ -480,6 +480,8 @@ function applyMotion(xml, page, label, mediaMeta = new Map()) {
 module.exports = {
     readMotion,
     applyMotion,
+    defaultEasing,
+    FLOAT_DISTANCE,
     presetCatalog,
     requiredKindForAnimation,
     assertCompatibleTargetKind
