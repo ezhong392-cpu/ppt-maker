@@ -18,6 +18,7 @@ const PptxHealthChecker = require('../utils/pptx/pptx_health_checker');
 const PptxAutoPatcher = require('../utils/pptx/pptx_auto_patcher');
 const { lintSlides } = require('../utils/lint/design_linter');
 const { previewMotion, clearMotionFiles } = require('../utils/pptx/motion_preview');
+const { isEntrance } = require('../utils/pptx/motion_crossings');
 
 function readSpeakerNotes(svgPath) {
     const notesPath = path.join(path.dirname(svgPath), '..', 'notes', `${path.parse(svgPath).name}.txt`);
@@ -276,8 +277,6 @@ class Engine {
                 // show.json 指名的物件就算在 SVG 裡設成隱藏也要轉換：進場動畫的對象照常顯示（放映時會先藏起來），
                 // 其他（連結、觸發、離場與強調動畫）轉成完全透明
                 const anims = show?.motion?.get(stem)?.animations || [];
-                const isEntrance = anim => anim.effect === 'preset' ? /^entr\./.test(anim.preset || '')
-                    : ['appear', 'fadeIn', 'flyIn', 'floatIn', 'wipeIn', 'inkReplay'].includes(anim.effect);
                 const revealIds = anims.filter(isEntrance).map(anim => anim.target);
                 const ghostIds = [...(show?.links.get(stem)?.keys() || []), ...anims.flatMap(anim => [anim.target, anim.trigger])]
                     .filter(id => id && !revealIds.includes(id));

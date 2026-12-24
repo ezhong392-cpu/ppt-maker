@@ -12,6 +12,7 @@ const assert = require('assert');
 const JSZip = require('jszip');
 const { parseStringPromise } = require('xml2js');
 const Engine = require('./core/Engine');
+const { postProcessPptx } = require('./utils/svg/svg_to_ooxml');
 
 const SVG_HEAD = '<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">';
 
@@ -569,6 +570,7 @@ async function main() {
     // ─── 原生動畫預設目錄全量回歸（198 個一般預設 + 10 個專用預設與 3D／墨跡／媒體目標）───
     await testPresetCatalog(engine);
     await testMotionGroups(engine);
+    await testPlaceholderNames(engine);
     await testSlideTitles(engine);
     await testSpecialNativeMotion(engine);
 
@@ -933,6 +935,26 @@ async function testMotionGroups(engine) {
     writeShow({ links: { slide_1: { 'card&1': { url: 'https://example.com' } } } });
     await assert.rejects(compile(), /一般 <g> 群組不支援連結/);
     console.log('✓ 整組動畫（卡片、巢狀圖示、文字、旋轉、隱藏群組、觸發與衝突防呆）');
+}
+
+// 自訂圖形先以方塊佔位、再靠名稱換成真正的形狀：群組 id 有特殊字元也要換到，換不到就要停下來。
+async function testPlaceholderNames(engine) {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-maker-names-'));
+    try {
+        fs.mkdirSync(path.join(project, 'slides'));
+        const ids = ['Q&amp;A', 'a&lt;b&gt;c', 'say &quot;hi&quot;', "it's", 'two\nlines'];
+        fs.writeFileSync(path.join(project, 'slides', 'slide_1.svg'), SVG_HEAD + ids.map((id, i) =>
+            `<g id="${id}"><path d="M${100 + i * 350} 100 l200 0 l-100 200 Z" fill="#AA0000"/><path d="M${100 + i * 350} 500 l200 0 l-100 200 Z" fill="#00AA00"/></g>`
+        ).join('') + '</svg>', 'utf8');
+        const pptx = await engine.compileProject(project, 'names.pptx', { screenshot: false });
+        const xml = await (await JSZip.loadAsync(fs.readFileSync(pptx))).file('ppt/slides/slide1.xml').async('string');
+        assert.strictEqual((xml.match(/<a:custGeom>/g) || []).length, ids.length * 2, '群組 id 含 & < > " \' 或換行時，三角形仍要換成自訂圖形');
+        assert.ok(!xml.includes('prst="rect"'), '不可留下佔位用的方塊');
+        await assert.rejects(postProcessPptx(pptx, { NOT_IN_SLIDE: { custGeomXml: '<a:custGeom/>' } }), /缺少 1 個圖形的佔位物件：NOT_IN_SLIDE/);
+    } finally {
+        fs.rmSync(project, { recursive: true, force: true });
+    }
+    console.log('✓ 佔位物件名稱（特殊字元、找不到時停止）');
 }
 
 // data-pptx-title="true"：那段文字變成 PowerPoint 的標題，母片的標題樣式不能影響外觀。

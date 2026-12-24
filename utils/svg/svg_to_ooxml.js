@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const JSZip = require('jszip');
+const { escapeXml } = require('../pptx/package_parts');
 const { applySlideMaster } = require('../pptx/slide_master');
 const { applySlideShow, ensureMediaTimings } = require('../pptx/slide_show');
 const { applySpecialObjects, extractSpTreeObjects } = require('../pptx/special_objects');
@@ -337,6 +338,7 @@ async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(),
     const zip = await JSZip.loadAsync(data);
     const slideFiles = Object.keys(zip.files).filter(name => name.startsWith('ppt/slides/slide') && name.endsWith('.xml'));
     let replacedCount = 0;
+    const unplaced = new Set(Object.keys(replacements)); // 還沒找到佔位物件的圖形
     let slideModifiedTotal = false;
 
     for (const slideFile of slideFiles) {
@@ -350,8 +352,11 @@ async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(),
         }
         
         // 1. 替換自訂幾何與文字漸層
-        for (const [placeholderName, replacementData] of Object.entries(replacements)) {
-            if (xmlContent.includes(placeholderName)) {
+        for (const [objectName, replacementData] of Object.entries(replacements)) {
+            // 物件名稱含群組 id，PptxGenJS 寫檔時會跳脫 & < > " '，要用同樣的寫法才找得到
+            const placeholderName = escapeXml(objectName);
+            if (xmlContent.includes(`name="${placeholderName}"`)) {
+                unplaced.delete(objectName);
                 const escapedName = placeholderName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
 
                 // 圖片：裁切外形換掉 <p:pic> 的矩形，陰影加進 spPr
@@ -459,6 +464,11 @@ async function postProcessPptx(pptxPath, replacements, slideObjects = new Map(),
             zip.file(slideFile, xmlContent);
             slideModifiedTotal = true;
         }
+    }
+
+    if (unplaced.size) {
+        // 沒換到的圖形會以暫時的方塊留在簡報裡，寧可停下來
+        throw new Error(`PPTX 缺少 ${unplaced.size} 個圖形的佔位物件：${[...unplaced].slice(0, 3).join('、')}`);
     }
 
     const mediaMetaBySlide = await applySpecialObjects(zip, slideObjects);
