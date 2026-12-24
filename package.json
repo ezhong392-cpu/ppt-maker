@@ -5,7 +5,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "main": "engine.js",
   "scripts": {
-    "test": "node test_validator.js && node test_compile.js && node test_components.js && node test_wording.js && node test_motion.js"
+    "test": "node test_validator.js && node test_geometry.js && node test_compile.js && node test_components.js && node test_wording.js && node test_motion.js"
   },
   "dependencies": {
     "image-size": "^1.2.1",
